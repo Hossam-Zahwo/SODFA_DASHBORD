@@ -26,16 +26,19 @@ const original = createClient(
   },
 );
 
-// The dashboard loads its session in the browser. Limit the recovery switch
-// to the existing production hostname because this repo has other deployments.
-const isSodfaProduction =
+// Keep the other deployments unchanged. SODFA's production and designated
+// test hostname use first-party authentication cookies via the server.
+const isSodfaFirstParty =
   typeof window !== "undefined" &&
-  window.location.hostname === "sodfa-dashbord-y1wn.vercel.app";
+  [
+    "sodfa-dashbord-y1wn.vercel.app",
+    "sodfa-dashbord-y1wn-git-fix-ios-auth-hossam-zahwos-projects.vercel.app",
+  ].includes(window.location.hostname);
 
-const neonAuthUrl = isSodfaProduction
-  ? "https://ep-bold-heart-b9ktjsoe.neonauth.c-7.eu-central-1.aws.neon.tech/neondb/auth"
+const neonAuthUrl = isSodfaFirstParty
+  ? new URL("/api/sodfa-auth", window.location.origin).href
   : import.meta.env["VITE_NEON_AUTH_URL"];
-const neonDataApiUrl = isSodfaProduction
+const neonDataApiUrl = isSodfaFirstParty
   ? "https://ep-bold-heart-b9ktjsoe.apirest.c-7.eu-central-1.aws.neon.tech/neondb/rest/v1"
   : import.meta.env["VITE_NEON_DATA_API_URL"];
 
