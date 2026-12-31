@@ -19,6 +19,7 @@
 
 import { uploadSodfaImage } from "@/lib/imageUpload";
 import { supabase } from "@/lib/supabase";
+import type { SalesCostBasis } from "@/lib/salesReport";
 
 /* ============================================================
    SUPABASE
@@ -3834,42 +3835,50 @@ export const api = {
      SALES
      ========================================================== */
 
-  sales:
-    async (): Promise<Sale[]> => {
-      const {
-        data,
-        error,
-      } = await supabase
+  sales: async (): Promise<Sale[]> => {
+    // Fetch every page so custom periods and totals never silently omit older sales.
+    const sales: Sale[] = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase
         .from("sales")
         .select("*")
-        .order(
-          "created_at",
-          {
-            ascending: false,
-          },
-        );
+        .order("created_at", { ascending: false })
+        .order("sale_id")
+        .range(offset, offset + pageSize - 1);
 
-      if (error) {
-        throw supabaseError(
-          error,
-        );
+      if (error) throw supabaseError(error);
+      for (const row of data ?? []) {
+        if (s(row.sale_id)) sales.push(normalizeSale(row));
       }
+      if (!data || data.length < pageSize) return sales;
+    }
+  },
 
-      return (data ?? [])
-        .filter(
-          (row) =>
-            s(row.sale_id) !==
-            "",
-        )
-        .map((row) =>
-          normalizeSale(
-            row as Record<
-              string,
-              unknown
-            >,
-          ),
-        );
-    },
+  // Sales do not store a historical purchase-price snapshot. Read only the
+  // current inventory cost, separate from inventory images/catalog and sales writes.
+  salesReportCosts: async (): Promise<SalesCostBasis[]> => {
+    const costs: SalesCostBasis[] = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase
+        .from("inventory")
+        .select("product_id,purchase_price")
+        .order("product_id")
+        .range(offset, offset + pageSize - 1);
+
+      if (error) throw supabaseError(error);
+      for (const row of data ?? []) {
+        const raw = row.purchase_price;
+        const value = raw == null || String(raw).trim() === "" ? null : Number(raw);
+        costs.push({
+          product_id: s(row.product_id),
+          purchase_price: value !== null && Number.isFinite(value) && value >= 0 ? value : null,
+        });
+      }
+      if (!data || data.length < pageSize) return costs;
+    }
+  },
 
   /* ==========================================================
      RECORD SALE

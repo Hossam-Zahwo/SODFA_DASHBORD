@@ -76,6 +76,14 @@ export const useSales = () =>
     ...common,
   });
 
+// A lightweight, independently cached read for the sales report.
+export const useSalesReportCosts = () =>
+  useQuery({
+    queryKey: [...keys.inventory, "sales-report-costs"],
+    queryFn: api.salesReportCosts,
+    ...common,
+  });
+
 /* ============================================================
    RETURNS
    ============================================================ */

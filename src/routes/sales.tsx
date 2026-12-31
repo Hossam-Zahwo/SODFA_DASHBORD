@@ -7,7 +7,6 @@ import {
   BarChart3,
   Boxes,
   Camera,
-  Image as ImageIcon,
   Layers,
   Minus,
   Package,
@@ -45,6 +44,7 @@ import {
   TableCell,
   TableHead,
   TableHeader,
+  TableFooter,
   TableRow,
 } from "@/components/ui/table";
 
@@ -52,6 +52,7 @@ import {
   useApiMutation,
   useInventory,
   useSales,
+  useSalesReportCosts,
   useWarehouses,
 } from "@/hooks/useSodfa";
 
@@ -66,14 +67,23 @@ import {
 } from "@/lib/i18n";
 
 import {
-  fmtDate,
   fmtMoney,
   fmtTime,
-  inRange,
   type RangeKey,
 } from "@/lib/dates";
 
 import { warehouseName } from "@/lib/warehouse";
+import {
+  filterReportSales,
+  makeSalesCostMap,
+  resolveSalesPeriod,
+  saleUnitCost,
+  salesDay,
+  summarizeSalesReport,
+  type SalesCostMap,
+  type SalesPeriod,
+  type SalesReportStats,
+} from "@/lib/salesReport";
 
 import {
   ALL_WAREHOUSES,
@@ -170,6 +180,7 @@ function SalesPage() {
   const inventory = useInventory(selectedCompanyId);
   const warehouses = useWarehouses(selectedCompanyId);
   const sales = useSales();
+  const reportCosts = useSalesReportCosts();
 
   const [cart, setCart] = useState<CartLine[]>([]);
   const [manual, setManual] = useState("");
@@ -178,8 +189,8 @@ function SalesPage() {
   const [range, setRange] =
     useState<RangeKey>("month");
 
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [from, setFrom] = useState(() => resolveSalesPeriod("month").from);
+  const [to, setTo] = useState(() => resolveSalesPeriod("month").to);
 
   const [wh, setWh] =
     useState(ALL_WAREHOUSES);
@@ -458,176 +469,20 @@ function SalesPage() {
      FILTERED SALES
      ============================================================ */
 
-  const filteredSales =
-    useMemo(() => {
-      return (
-        sales.data ?? []
-      ).filter((sale) => {
-        const warehouseMatch =
-          wh === ALL_WAREHOUSES ||
-          sale.warehouse === wh;
-
-        const dateMatch =
-          inRange(
-            sale.sale_date,
-            range,
-            from,
-            to,
-          );
-
-        return (
-          warehouseMatch &&
-          dateMatch
-        );
-      });
-    }, [
-      sales.data,
-      range,
-      from,
-      to,
-      wh,
-    ]);
-
-  /* ============================================================
-     SALES STATISTICS
-     ============================================================ */
-
-  const salesStats =
-    useMemo(() => {
-      const totalSales =
-        filteredSales.reduce(
-          (sum, sale) =>
-            sum +
-            Number(
-              sale.total || 0,
-            ),
-          0,
-        );
-
-      const totalQty =
-        filteredSales.reduce(
-          (sum, sale) =>
-            sum +
-            Number(
-              sale.qty || 0,
-            ),
-          0,
-        );
-
-      const transactions =
-        filteredSales.length;
-
-      const averageSale =
-        transactions > 0
-          ? totalSales /
-            transactions
-          : 0;
-
-      return {
-        totalSales,
-        totalQty,
-        transactions,
-        averageSale,
-      };
-    }, [filteredSales]);
-
-  /* ============================================================
-     SOLD PRODUCTS
-     
-     Only sales created by the SODFA application
-     are included here.
-     
-     New SODFA sales use IDs like:
-     SODFA-SAL-xxxxxxxx
-     
-     Old/imported/manual records such as:
-     SAL-xxxxxxxx
-     
-     are intentionally excluded.
-     ============================================================ */
-
-  const soldProducts =
-    useMemo(() => {
-      const map =
-        new Map<
-          string,
-          {
-            productName: string;
-            product: Product | null;
-            qty: number;
-            total: number;
-            price: number;
-          }
-        >();
-
-      for (const sale of filteredSales) {
-        const name =
-          sale.product_name ||
-          "منتج غير معروف";
-
-        const key = sale.product_id.trim() ||
-          `legacy:${name.trim().toLowerCase()}`;
-
-        const existing =
-          map.get(key);
-
-        if (existing) {
-          existing.qty +=
-            Number(
-              sale.qty || 0,
-            );
-
-          existing.total +=
-            Number(
-              sale.total || 0,
-            );
-        } else {
-          const product =
-            findProductForSale(
-              { product_id: sale.product_id, product_name: name },
-              inventory.data ?? [],
-            );
-
-          map.set(key, {
-            productName: name,
-            product,
-            qty: Number(
-              sale.qty || 0,
-            ),
-            total: Number(
-              sale.total || 0,
-            ),
-            price:
-              Number(
-                sale.price || 0,
-              ) ||
-              product?.price ||
-              0,
-          });
-        }
-      }
-
-      return Array.from(
-        map.values(),
-      )
-        .sort(
-          (a, b) =>
-            b.qty - a.qty,
-        )
-        .slice(0, 12);
-    }, [
-      filteredSales,
-      inventory.data,
-    ]);
-
-  const maxProductQty =
-    soldProducts.length > 0
-      ? Math.max(
-          ...soldProducts.map(
-            (item) => item.qty,
-          ),
-        )
-      : 0;
+  const period = useMemo(() => resolveSalesPeriod(range, from, to), [range, from, to]);
+  const filteredSales = useMemo(
+    () => filterReportSales(sales.data ?? [], period, wh, ALL_WAREHOUSES),
+    [sales.data, period, wh],
+  );
+  const costMap = useMemo(
+    () => makeSalesCostMap(reportCosts.isSuccess ? reportCosts.data ?? [] : []),
+    [reportCosts.data, reportCosts.isSuccess],
+  );
+  const salesStats = useMemo(
+    () => summarizeSalesReport(filteredSales, costMap),
+    [filteredSales, costMap],
+  );
+  const reportReady = !period.error && sales.isSuccess;
 
   /* ============================================================
      PAGE
@@ -673,19 +528,33 @@ function SalesPage() {
 
               <div>
                 <p className="text-xs text-white/50">
-                  إجمالي الفترة
+                  إجمالي البيع للفترة
                 </p>
 
                 <p className="mt-1 text-xl font-bold">
-                  {fmtMoney(
-                    salesStats.totalSales,
-                    lang,
-                  )}
+                  {reportReady ? fmtMoney(salesStats.totalSales, lang) : "—"}
                 </p>
               </div>
             </div>
           </div>
         </div>
+
+        <SalesFilters
+          range={range}
+          setRange={setRange}
+          from={from}
+          setFrom={setFrom}
+          to={to}
+          setTo={setTo}
+          wh={wh}
+          setWh={setWh}
+          warehouses={
+            warehouses.data ?? []
+          }
+          t={t}
+          period={period}
+          resultCount={reportReady ? salesStats.transactions : null}
+        />
 
         <SellingSection
           camera={camera}
@@ -709,51 +578,58 @@ function SalesPage() {
           }
         />
 
-        <SalesFilters
-          range={range}
-          setRange={setRange}
-          from={from}
-          setFrom={setFrom}
-          to={to}
-          setTo={setTo}
-          wh={wh}
-          setWh={setWh}
-          warehouses={
-            warehouses.data ?? []
-          }
-          t={t}
-        />
+        {period.error ? null : sales.isLoading ? (
+          <Blocks.Loading label={t("loading_sales")} />
+        ) : sales.isError ? (
+          <Blocks.Error label={errorMessage(sales.error, lang)} />
+        ) : (
+          <>
+            <SalesOverview
+              stats={salesStats}
+              lang={lang}
+              costsReady={reportCosts.isSuccess}
+            />
 
-        <SalesOverview
-          stats={salesStats}
-          lang={lang}
-        />
+            <Card className="border-[#9B4BA8]/30 bg-[#151019] p-4 text-sm leading-6 text-slate-100">
+              <p>التكلفة محسوبة بسعر الشراء الحالي في المخزون، لأن سجل البيع لا يحفظ تكلفة القطعة وقت البيع. سعر البيع والإجماليات مأخوذة من سجل المبيعات نفسه.</p>
+              {reportCosts.isLoading ? <p role="status">جاري تحميل أسعار التكلفة...</p> : reportCosts.isError ? (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span role="alert">تعذر تحميل أسعار التكلفة؛ لا تُعتبر التكلفة صفرًا.</span>
+                  <Button size="sm" variant="outline" onClick={() => void reportCosts.refetch()}>إعادة المحاولة</Button>
+                </div>
+              ) : salesStats.missingCostRows > 0 ? (
+                <p className="font-semibold" role="status">
+                  لا تتوفر تكلفة لـ {salesStats.missingCostQty.toLocaleString("en-US")} قطعة من {salesStats.missingCostRows.toLocaleString("en-US")} عملية. إجمالي التكلفة المتاح جزئي ولا يشمل هذه القطع.
+                </p>
+              ) : null}
+            </Card>
 
-        <SalesAnalytics
-          stats={salesStats}
-          lang={lang}
-        />
+            <SoldProductsSection
+              stats={salesStats}
+              inventory={inventory.data ?? []}
+              lang={lang}
+              costsReady={reportCosts.isSuccess}
+            />
 
-        <SoldProductsSection
-          products={soldProducts}
-          maxQty={maxProductQty}
-          lang={lang}
-        />
+            <SalesAnalytics stats={salesStats} lang={lang} />
 
-        <SalesHistory
-          sales={sales}
-          filteredSales={filteredSales}
-          warehouses={
-            warehouses.data ?? []
-          }
-          inventory={
-            inventory.data ?? []
-          }
-          lang={lang}
-          t={t}
-          activeDeleteSaleId={activeDeleteSaleId}
-          onDeleteSale={handleDeleteSale}
-        />
+            <SalesHistory
+              sales={sales}
+              filteredSales={filteredSales}
+              costs={costMap}
+              warehouses={
+                warehouses.data ?? []
+              }
+              inventory={
+                inventory.data ?? []
+              }
+              lang={lang}
+              t={t}
+              activeDeleteSaleId={activeDeleteSaleId}
+              onDeleteSale={handleDeleteSale}
+            />
+          </>
+        )}
       </div>
     </AppShell>
   );
@@ -798,6 +674,8 @@ function SalesFilters({
   setWh,
   warehouses,
   t,
+  period,
+  resultCount,
 }: {
   range: RangeKey;
   setRange: (
@@ -817,6 +695,8 @@ function SalesFilters({
   ) => void;
   warehouses: any[];
   t: any;
+  period: SalesPeriod;
+  resultCount: number | null;
 }) {
   return (
     <Card className="overflow-hidden border-[#9B4BA8]/15 bg-white p-0 shadow-sm dark:border-[#9B4BA8]/20 dark:bg-[#0B080D]">
@@ -843,6 +723,8 @@ function SalesFilters({
           {RANGES.map((item) => (
             <Button
               key={item.key}
+              type="button"
+              aria-pressed={range === item.key}
               size="sm"
               variant={
                 range === item.key
@@ -872,44 +754,52 @@ function SalesFilters({
         </div>
 
         {range === "custom" && (
-          <div className="mt-5 flex flex-wrap items-end gap-4 border-t border-[#9B4BA8]/10 pt-5 dark:border-[#9B4BA8]/20">
-            <div>
-              <Label htmlFor="sales-from">
-                {t("from")}
-              </Label>
-
-              <Input
-                id="sales-from"
-                type="date"
-                value={from}
-                onChange={(e) =>
-                  setFrom(
-                    e.target.value,
-                  )
-                }
-                className="mt-1 focus-visible:ring-[#9B4BA8]"
-              />
+          <div className="mt-5 rounded-xl border border-[#9B4BA8]/25 bg-[#9B4BA8]/5 p-4 dark:bg-[#9B4BA8]/10">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="min-w-0">
+                <Label htmlFor="sales-from" className="font-semibold">من تاريخ</Label>
+                <Input
+                  id="sales-from"
+                  type="date"
+                  required
+                  dir="ltr"
+                  value={from}
+                  aria-invalid={period.error !== null}
+                  aria-describedby="sales-period-status"
+                  onChange={(e) => setFrom(e.target.value)}
+                  className="mt-2 h-11 min-w-0 bg-background text-foreground focus-visible:ring-[#9B4BA8] dark:[color-scheme:dark]"
+                />
+              </div>
+              <div className="min-w-0">
+                <Label htmlFor="sales-to" className="font-semibold">إلى تاريخ</Label>
+                <Input
+                  id="sales-to"
+                  type="date"
+                  required
+                  dir="ltr"
+                  value={to}
+                  aria-invalid={period.error !== null}
+                  aria-describedby="sales-period-status"
+                  onChange={(e) => setTo(e.target.value)}
+                  className="mt-2 h-11 min-w-0 bg-background text-foreground focus-visible:ring-[#9B4BA8] dark:[color-scheme:dark]"
+                />
+              </div>
             </div>
-
-            <div>
-              <Label htmlFor="sales-to">
-                {t("to")}
-              </Label>
-
-              <Input
-                id="sales-to"
-                type="date"
-                value={to}
-                onChange={(e) =>
-                  setTo(
-                    e.target.value,
-                  )
-                }
-                className="mt-1 focus-visible:ring-[#9B4BA8]"
-              />
-            </div>
+            <p className="mt-3 text-xs text-muted-foreground">يتحدث التقرير تلقائيًا عند اختيار التاريخين. يشمل يوم البداية ويوم النهاية بالكامل.</p>
           </div>
         )}
+        <div id="sales-period-status" aria-live="polite" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          {period.error ? (
+            <span role="alert" className="font-semibold text-red-600 dark:text-red-400">
+              {period.error === "order" ? "تاريخ البداية يجب ألا يكون بعد تاريخ النهاية." : "اختر تاريخ البداية وتاريخ النهاية لعرض التقرير."}
+            </span>
+          ) : (
+            <>
+              <span className="font-medium">الفترة المحددة: {period.from ? <span dir="ltr" className="inline-block tabular-nums">{period.from} — {period.to}</span> : t("all_time")}</span>
+              {resultCount !== null && <span className="text-muted-foreground">{resultCount.toLocaleString("en-US")} عملية بيع</span>}
+            </>
+          )}
+        </div>
       </div>
     </Card>
   );
@@ -922,24 +812,17 @@ function SalesFilters({
 function SalesOverview({
   stats,
   lang,
+  costsReady,
 }: {
-  stats: {
-    totalSales: number;
-    totalQty: number;
-    transactions: number;
-    averageSale: number;
-  };
-  lang: any;
+  stats: SalesReportStats;
+  lang: string;
+  costsReady: boolean;
 }) {
   const cards = [
     {
-      title: "إجمالي المبيعات",
-      value: fmtMoney(
-        stats.totalSales,
-        lang,
-      ),
-      description:
-        "إجمالي قيمة المبيعات.",
+      title: "إجمالي قيمة البيع",
+      value: fmtMoney(stats.totalSales, lang),
+      description: "قيمة البيع المسجلة للفترة.",
       icon: Wallet,
       box:
         "bg-[#9B4BA8]/10 text-[#9B4BA8] dark:bg-[#9B4BA8]/20 dark:text-[#C084CC]",
@@ -948,16 +831,23 @@ function SalesOverview({
     },
 
     {
-      title: "الوحدات المباعة",
-      value:
-        stats.totalQty.toLocaleString(),
-      description:
-        "إجمالي عدد الوحدات.",
+      title: "إجمالي عدد القطع المباعة",
+      value: stats.totalQty.toLocaleString("en-US"),
+      description: "مجموع الكميات في الفترة.",
       icon: ShoppingCart,
       box:
         "bg-[#9B4BA8]/10 text-[#9B4BA8] dark:bg-[#9B4BA8]/20 dark:text-[#C084CC]",
       accent:
         "from-[#9B4BA8] to-[#C084CC]",
+    },
+
+    {
+      title: "إجمالي التكلفة المقدّرة",
+      value: reportCostTotal(stats, costsReady, lang),
+      description: !costsReady ? "أسعار التكلفة غير متاحة حاليًا." : stats.missingCostRows > 0 ? "التكلفة المتاحة فقط (غير مكتملة)." : "بسعر الشراء الحالي للمخزون.",
+      icon: Boxes,
+      box: "bg-[#9B4BA8]/10 text-[#9B4BA8] dark:bg-[#9B4BA8]/20 dark:text-[#C084CC]",
+      accent: "from-[#7B2C8E] via-[#9B4BA8] to-[#C084CC]",
     },
 
     {
@@ -997,7 +887,7 @@ function SalesOverview({
         description="أهم أرقام المبيعات للفترة والمخزن المحددين."
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {cards.map((card) => {
           const Icon = card.icon;
 
@@ -1022,7 +912,7 @@ function SalesOverview({
                     {card.title}
                   </p>
 
-                  <p className="mt-1 truncate text-xl font-bold text-slate-900 dark:text-white">
+                  <p className="mt-1 break-words text-xl font-bold tabular-nums text-slate-900 dark:text-white">
                     {card.value}
                   </p>
 
@@ -1169,171 +1059,132 @@ function SalesAnalytics({
    SOLD PRODUCTS
    ============================================================ */
 
+function reportCostTotal(stats: SalesReportStats, ready: boolean, lang: string) {
+  if (!ready || (stats.transactions > 0 && stats.missingCostRows === stats.transactions)) return "غير متاح";
+  return fmtMoney(stats.totalCost ?? stats.knownCost, lang) + (stats.totalCost === null ? " (جزئي)" : "");
+}
+
+function costMoney(value: number | null, lang: string) {
+  return value === null ? "غير متاح" : fmtMoney(value, lang);
+}
+
 function SoldProductsSection({
-  products,
-  maxQty,
+  stats,
+  inventory,
   lang,
+  costsReady,
 }: {
-  products: {
-    productName: string;
-    product: Product | null;
-    qty: number;
-    total: number;
-    price: number;
-  }[];
-  maxQty: number;
-  lang: any;
+  stats: SalesReportStats;
+  inventory: Product[];
+  lang: string;
+  costsReady: boolean;
 }) {
+  const images = useMemo(() => new Map(inventory.map((product) => [product.product_id, product])), [inventory]);
   return (
     <section className="space-y-4">
       <SectionTitle
         icon={Package}
-        title="المنتجات المباعة"
-        description="أكثر المنتجات مبيعًا في الفترة والمخزن المحددين."
+        title="تفاصيل المنتجات المباعة"
+        description="كل المنتجات في الفترة المحددة، مرتبة حسب عدد القطع. سعر بيع القطعة هو متوسط البيع المسجل مرجحًا بالكمية."
       />
-
-      {products.length === 0 ? (
-        <Card className="border-slate-200 p-10 text-center dark:border-slate-800">
-          <ImageIcon className="mx-auto h-10 w-10 text-[#9B4BA8]/50" />
-
-          <p className="mt-3 font-semibold text-slate-900 dark:text-white">
-            لا توجد مبيعات في الفترة المحددة
-          </p>
-
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            جرّب تغيير الفترة الزمنية أو المخزن.
-          </p>
-        </Card>
+      {stats.soldProducts.length === 0 ? (
+        <Blocks.Empty label="لا توجد مبيعات في الفترة المحددة" />
       ) : (
-        <Card className="overflow-hidden border-slate-200 p-0 shadow-sm dark:border-slate-800">
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {products.map(
-              (item, index) => {
-                const percentage =
-                  maxQty > 0
-                    ? Math.round(
-                        (item.qty /
-                          maxQty) *
-                          100,
-                      )
-                    : 0;
-
+        <>
+        <Card className="hidden overflow-hidden border-slate-200 p-0 shadow-sm dark:border-slate-800 lg:block">
+          <Table aria-label="تفاصيل المنتجات المباعة" className="min-w-[760px]">
+            <TableHeader>
+              <TableRow className="bg-[#9B4BA8]/5 dark:bg-slate-900">
+                <TableHead className="text-start">المنتج</TableHead>
+                <TableHead className="text-center whitespace-nowrap">عدد القطع</TableHead>
+                <TableHead className="text-start whitespace-nowrap">تكلفة القطعة الحالية</TableHead>
+                <TableHead className="text-start whitespace-nowrap">متوسط بيع القطعة</TableHead>
+                <TableHead className="text-start whitespace-nowrap">إجمالي التكلفة المقدّرة</TableHead>
+                <TableHead className="text-start whitespace-nowrap">إجمالي البيع</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {stats.soldProducts.map((item) => {
+                const product = images.get(item.productId);
                 return (
-                  <div
-                    key={`${item.productName}-${index}`}
-                    className="flex flex-col gap-4 p-5 transition-colors hover:bg-[#9B4BA8]/5 sm:flex-row sm:items-center dark:hover:bg-[#9B4BA8]/10"
-                  >
-                    <div className="relative shrink-0">
-                      {item.product ? (
-                        <ProductImage
-                          url={
-                            item.product
-                              .image_url
-                          }
-                          alt={
-                            item.product
-                              .product_name
-                          }
-                          className="h-20 w-20 rounded-2xl border object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-20 w-20 items-center justify-center rounded-2xl border bg-[#9B4BA8]/5 dark:bg-slate-800">
-                          <ImageIcon className="h-7 w-7 text-[#9B4BA8]/50" />
-                        </div>
-                      )}
-
-                      <span className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full bg-[#7B2C8E] text-xs font-bold text-white shadow-md">
-                        {index + 1}
-                      </span>
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                  <TableRow key={item.key} className="hover:bg-[#9B4BA8]/5">
+                    <TableCell>
+                      <div className="flex items-center gap-3 min-w-[180px]">
+                        {product ? <ProductImage url={product.image_url} alt={item.productName} className="h-12 w-12 shrink-0 rounded-xl border object-cover" /> :
+                          <Package className="h-7 w-7 shrink-0 text-[#9B4BA8]/60" />}
                         <div>
-                          <h3 className="font-bold text-slate-900 dark:text-white">
-                            {item.productName}
-                          </h3>
-
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            {item.product
-                              ? `SKU: ${item.product.product_id}`
-                              : "بيانات المنتج غير موجودة في المخزون"}
-                          </p>
-                        </div>
-
-                        <p className="text-lg font-bold text-[#9B4BA8] dark:text-[#C084CC]">
-                          {fmtMoney(
-                            item.total,
-                            lang,
-                          )}
-                        </p>
-                      </div>
-
-                      <div className="mt-3">
-                        <div className="mb-1 flex justify-between text-xs text-slate-500">
-                          <span>
-                            الكمية المباعة
-                          </span>
-
-                          <span className="font-semibold text-slate-900 dark:text-white">
-                            {item.qty.toLocaleString()}{" "}
-                            وحدة
-                          </span>
-                        </div>
-
-                        <div className="h-2.5 overflow-hidden rounded-full bg-[#9B4BA8]/10 dark:bg-slate-800">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#7B2C8E] via-[#9B4BA8] to-[#C084CC] transition-all duration-700"
-                            style={{
-                              width: `${percentage}%`,
-                            }}
-                          />
+                          <p className="font-semibold">{item.productName}</p>
+                          {item.productId && <p className="text-xs text-muted-foreground" dir="ltr">SKU: {item.productId}</p>}
                         </div>
                       </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 sm:w-44">
-                      <div className="rounded-xl bg-[#9B4BA8]/5 p-3 text-center dark:bg-slate-900">
-                        <p className="text-[11px] text-slate-500">
-                          الكمية
-                        </p>
-
-                        <p className="mt-1 font-bold text-slate-900 dark:text-white">
-                          {item.qty.toLocaleString()}
-                        </p>
-                      </div>
-
-                      <div className="rounded-xl bg-[#9B4BA8]/5 p-3 text-center dark:bg-slate-900">
-                        <p className="text-[11px] text-slate-500">
-                          سعر الوحدة
-                        </p>
-
-                        <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
-                          {fmtMoney(
-                            item.price,
-                            lang,
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
+                    </TableCell>
+                    <TableCell className="text-center font-semibold tabular-nums">{item.qty.toLocaleString("en-US")}</TableCell>
+                    <TableCell className="whitespace-nowrap tabular-nums">{costMoney(item.unitCost, lang)}</TableCell>
+                    <TableCell className="whitespace-nowrap tabular-nums">{costMoney(item.averageSalePrice, lang)}</TableCell>
+                    <TableCell className="whitespace-nowrap font-medium tabular-nums">{costMoney(item.totalCost, lang)}</TableCell>
+                    <TableCell className="whitespace-nowrap font-bold text-[#7B2C8E] dark:text-[#C084CC] tabular-nums">{fmtMoney(item.totalSales, lang)}</TableCell>
+                  </TableRow>
                 );
-              },
-            )}
-          </div>
-
-          <div className="border-t bg-[#9B4BA8]/5 p-4 dark:border-slate-800 dark:bg-slate-900">
-            <p className="text-sm leading-6 text-slate-500 dark:text-slate-400">
-              <strong className="text-slate-900 dark:text-white">
-                شرح:
-              </strong>{" "}
-              المنتجات مرتبة من الأكثر مبيعًا إلى الأقل
-              مبيعًا حسب عدد الوحدات.
-            </p>
-          </div>
+              })}
+            </TableBody>
+            <TableFooter>
+              <TableRow className="bg-[#9B4BA8]/10 text-base">
+                <TableCell className="font-bold">الإجمالي ({stats.soldProducts.length.toLocaleString("en-US")} منتج)</TableCell>
+                <TableCell className="text-center font-bold">{stats.totalQty.toLocaleString("en-US")}</TableCell>
+                <TableCell>—</TableCell>
+                <TableCell>—</TableCell>
+                <TableCell className="font-bold whitespace-nowrap">{reportCostTotal(stats, costsReady, lang)}</TableCell>
+                <TableCell className="font-bold whitespace-nowrap">{fmtMoney(stats.totalSales, lang)}</TableCell>
+              </TableRow>
+            </TableFooter>
+          </Table>
         </Card>
+        <div role="region" aria-label="تفاصيل المنتجات المباعة للموبايل" className="space-y-3 lg:hidden">
+          {stats.soldProducts.map((item) => {
+            const product = images.get(item.productId);
+            return (
+              <Card key={item.key} className="border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0B080D]">
+                <div className="flex items-center gap-3">
+                  {product ? <ProductImage url={product.image_url} alt={item.productName} className="h-12 w-12 shrink-0 rounded-xl border object-cover" /> :
+                    <Package className="h-7 w-7 shrink-0 text-[#9B4BA8]/60" />}
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words font-semibold text-slate-900 dark:text-white">{item.productName}</p>
+                    {item.productId && <p className="break-all text-xs text-muted-foreground" dir="ltr">SKU: {item.productId}</p>}
+                  </div>
+                  <span className="shrink-0 rounded-lg bg-[#9B4BA8]/10 px-2 py-1 text-sm font-bold">{item.qty.toLocaleString("en-US")} قطعة</span>
+                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
+                  <MobileReportValue label="تكلفة القطعة الحالية" value={costMoney(item.unitCost, lang)} />
+                  <MobileReportValue label="متوسط بيع القطعة" value={costMoney(item.averageSalePrice, lang)} />
+                  <MobileReportValue label="إجمالي التكلفة المقدّرة" value={costMoney(item.totalCost, lang)} />
+                  <MobileReportValue label="إجمالي البيع" value={fmtMoney(item.totalSales, lang)} />
+                </dl>
+              </Card>
+            );
+          })}
+          <Card className="border-[#9B4BA8]/30 bg-white p-4 dark:bg-[#0B080D]">
+            <p className="font-bold">الإجمالي ({stats.soldProducts.length.toLocaleString("en-US")} منتج)</p>
+            <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
+              <MobileReportValue label="عدد القطع" value={stats.totalQty.toLocaleString("en-US")} />
+              <MobileReportValue label="إجمالي البيع" value={fmtMoney(stats.totalSales, lang)} />
+              <div className="col-span-2">
+                <MobileReportValue label="إجمالي التكلفة المقدّرة" value={reportCostTotal(stats, costsReady, lang)} />
+              </div>
+            </dl>
+          </Card>
+        </div>
+        </>
       )}
     </section>
+  );
+}
+
+function MobileReportValue({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl bg-[#9B4BA8]/5 p-3 dark:bg-slate-900">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-1 break-words font-semibold tabular-nums text-slate-900 dark:text-white">{value}</dd>
+    </div>
   );
 }
 
@@ -1770,6 +1621,7 @@ function SellingSection({
 function SalesHistory({
   sales,
   filteredSales,
+  costs,
   warehouses,
   inventory,
   lang,
@@ -1778,7 +1630,8 @@ function SalesHistory({
   onDeleteSale,
 }: {
   sales: any;
-  filteredSales: any[];
+  filteredSales: Sale[];
+  costs: SalesCostMap;
   warehouses: any[];
   inventory: Product[];
   lang: any;
@@ -1834,7 +1687,7 @@ function SalesHistory({
             />
           ) : (
             <Card className="overflow-x-auto border-slate-200 p-0 shadow-sm dark:border-slate-800">
-              <Table>
+              <Table aria-label="سجل عمليات البيع" className="min-w-[1060px]">
                 <TableHeader>
                   <TableRow className="bg-[#9B4BA8]/5 dark:bg-slate-900">
                     <TableHead>
@@ -1853,13 +1706,10 @@ function SalesHistory({
                       {t("quantity")}
                     </TableHead>
 
-                    <TableHead>
-                      {t("price")}
-                    </TableHead>
-
-                    <TableHead>
-                      {t("total")}
-                    </TableHead>
+                    <TableHead className="whitespace-nowrap">تكلفة القطعة الحالية</TableHead>
+                    <TableHead className="whitespace-nowrap">سعر بيع القطعة</TableHead>
+                    <TableHead className="whitespace-nowrap">إجمالي التكلفة المقدّرة</TableHead>
+                    <TableHead className="whitespace-nowrap">إجمالي البيع</TableHead>
 
                     <TableHead>
                       {t("date")}
@@ -1933,14 +1783,17 @@ function SalesHistory({
                             {sale.qty}
                           </TableCell>
 
-                          <TableCell>
-                            {fmtMoney(
-                              sale.price,
-                              lang,
-                            )}
+                          <TableCell className="whitespace-nowrap">
+                            {costMoney(saleUnitCost(sale, costs), lang)}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {fmtMoney(sale.price, lang)}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {costMoney(saleUnitCost(sale, costs) === null ? null : saleUnitCost(sale, costs)! * sale.qty, lang)}
                           </TableCell>
 
-                          <TableCell className="font-bold text-[#9B4BA8] dark:text-[#C084CC]">
+                          <TableCell className="whitespace-nowrap font-bold text-[#9B4BA8] dark:text-[#C084CC]">
                             {fmtMoney(
                               sale.total,
                               lang,
@@ -1948,10 +1801,7 @@ function SalesHistory({
                           </TableCell>
 
                           <TableCell className="whitespace-nowrap text-xs">
-                            {fmtDate(
-                              sale.sale_date,
-                              lang,
-                            )}
+                            {salesDay(sale.sale_date) ?? sale.sale_date ?? "—"}
 
                             {" "}
 
@@ -2049,12 +1899,12 @@ function SectionTitle({
           <Icon className="h-5 w-5 text-[#9B4BA8] dark:text-[#C084CC]" />
         </div>
 
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+        <h2 className="text-xl font-bold text-white">
           {title}
         </h2>
       </div>
 
-      <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+      <p className="mt-2 text-sm text-slate-300">
         {description}
       </p>
     </div>
