@@ -3855,25 +3855,26 @@ export const api = {
     }
   },
 
-  // Sales do not store a historical purchase-price snapshot. Read only the
-  // current inventory cost, separate from inventory images/catalog and sales writes.
+  // Inventory UI stores the entered cost (Product.price) in sale_price.
+  // selling_price is the suggested selling price; sales store actual revenue.
+  // Sales do not store a historical cost snapshot. Read current cost only.
   salesReportCosts: async (): Promise<SalesCostBasis[]> => {
     const costs: SalesCostBasis[] = [];
     const pageSize = 500;
     for (let offset = 0; ; offset += pageSize) {
       const { data, error } = await supabase
         .from("inventory")
-        .select("product_id,purchase_price")
+        .select("product_id,sale_price")
         .order("product_id")
         .range(offset, offset + pageSize - 1);
 
       if (error) throw supabaseError(error);
       for (const row of data ?? []) {
-        const raw = row.purchase_price;
+        const raw = row.sale_price;
         const value = raw == null || String(raw).trim() === "" ? null : Number(raw);
         costs.push({
           product_id: s(row.product_id),
-          purchase_price: value !== null && Number.isFinite(value) && value >= 0 ? value : null,
+          unit_cost: value !== null && Number.isFinite(value) && value >= 0 ? value : null,
         });
       }
       if (!data || data.length < pageSize) return costs;

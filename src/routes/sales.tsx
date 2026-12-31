@@ -195,6 +195,13 @@ function SalesPage() {
   const [wh, setWh] =
     useState(ALL_WAREHOUSES);
 
+  const [applied, setApplied] = useState(() => ({
+    range: "month" as RangeKey,
+    period: resolveSalesPeriod("month"),
+    warehouse: ALL_WAREHOUSES,
+  }));
+  const [isApplying, setIsApplying] = useState(false);
+
   const [activeDeleteSaleId, setActiveDeleteSaleId] =
     useState<string | null>(null);
 
@@ -469,10 +476,24 @@ function SalesPage() {
      FILTERED SALES
      ============================================================ */
 
-  const period = useMemo(() => resolveSalesPeriod(range, from, to), [range, from, to]);
+  const draftPeriod = resolveSalesPeriod(range, from, to);
+  const period = applied.period;
+  const pending = range !== applied.range || draftPeriod.from !== period.from ||
+    draftPeriod.to !== period.to || wh !== applied.warehouse || !!draftPeriod.error;
+
+  const applyFilters = async () => {
+    if (draftPeriod.error || isApplying) return;
+    setIsApplying(true);
+    setApplied({ range, period: draftPeriod, warehouse: wh });
+    try {
+      await Promise.all([sales.refetch(), reportCosts.refetch()]);
+    } finally {
+      setIsApplying(false);
+    }
+  };
   const filteredSales = useMemo(
-    () => filterReportSales(sales.data ?? [], period, wh, ALL_WAREHOUSES),
-    [sales.data, period, wh],
+    () => filterReportSales(sales.data ?? [], period, applied.warehouse, ALL_WAREHOUSES),
+    [sales.data, period, applied.warehouse],
   );
   const costMap = useMemo(
     () => makeSalesCostMap(reportCosts.isSuccess ? reportCosts.data ?? [] : []),
@@ -482,7 +503,7 @@ function SalesPage() {
     () => summarizeSalesReport(filteredSales, costMap),
     [filteredSales, costMap],
   );
-  const reportReady = !period.error && sales.isSuccess;
+  const reportReady = !isApplying && sales.isSuccess;
 
   /* ============================================================
      PAGE
@@ -553,8 +574,21 @@ function SalesPage() {
           }
           t={t}
           period={period}
+          draftPeriod={draftPeriod}
+          appliedWarehouse={applied.warehouse}
+          pending={pending}
+          isApplying={isApplying}
+          onApply={applyFilters}
           resultCount={reportReady ? salesStats.transactions : null}
         />
+
+        {isApplying || sales.isLoading ? (
+          <Blocks.Loading label="جاري تطبيق الفلتر وتحميل المبيعات..." />
+        ) : sales.isError ? (
+          <Blocks.Error label={errorMessage(sales.error, lang)} />
+        ) : reportReady ? (
+          <SalesOverview stats={salesStats} lang={lang} costsReady={reportCosts.isSuccess} />
+        ) : null}
 
         <SellingSection
           camera={camera}
@@ -578,20 +612,10 @@ function SalesPage() {
           }
         />
 
-        {period.error ? null : sales.isLoading ? (
-          <Blocks.Loading label={t("loading_sales")} />
-        ) : sales.isError ? (
-          <Blocks.Error label={errorMessage(sales.error, lang)} />
-        ) : (
+        {reportReady && (
           <>
-            <SalesOverview
-              stats={salesStats}
-              lang={lang}
-              costsReady={reportCosts.isSuccess}
-            />
-
             <Card className="border-[#9B4BA8]/30 bg-[#151019] p-4 text-sm leading-6 text-slate-100">
-              <p>التكلفة محسوبة بسعر الشراء الحالي في المخزون، لأن سجل البيع لا يحفظ تكلفة القطعة وقت البيع. سعر البيع والإجماليات مأخوذة من سجل المبيعات نفسه.</p>
+              <p>التكلفة محسوبة بسعر التكلفة الحالي المسجل لكل منتج في المخزون، لأن سجل البيع لا يحفظ تكلفة القطعة وقت البيع. سعر البيع والإجماليات مأخوذة من سجل المبيعات نفسه.</p>
               {reportCosts.isLoading ? <p role="status">جاري تحميل أسعار التكلفة...</p> : reportCosts.isError ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <span role="alert">تعذر تحميل أسعار التكلفة؛ لا تُعتبر التكلفة صفرًا.</span>
@@ -675,6 +699,11 @@ function SalesFilters({
   warehouses,
   t,
   period,
+  draftPeriod,
+  appliedWarehouse,
+  pending,
+  isApplying,
+  onApply,
   resultCount,
 }: {
   range: RangeKey;
@@ -696,6 +725,11 @@ function SalesFilters({
   warehouses: any[];
   t: any;
   period: SalesPeriod;
+  draftPeriod: SalesPeriod;
+  appliedWarehouse: string;
+  pending: boolean;
+  isApplying: boolean;
+  onApply: () => void;
   resultCount: number | null;
 }) {
   return (
@@ -712,7 +746,7 @@ function SalesFilters({
             </h2>
 
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              اختر الفترة والمخزن لعرض بيانات المبيعات.
+              اختر الفترة والمخزن ثم اضغط تطبيق لعرض الإجماليات.
             </p>
           </div>
         </div>
@@ -764,8 +798,8 @@ function SalesFilters({
                   required
                   dir="ltr"
                   value={from}
-                  aria-invalid={period.error !== null}
-                  aria-describedby="sales-period-status"
+                  aria-invalid={draftPeriod.error !== null}
+                  aria-describedby="sales-period-validation"
                   onChange={(e) => setFrom(e.target.value)}
                   className="mt-2 h-11 min-w-0 bg-background text-foreground focus-visible:ring-[#9B4BA8] dark:[color-scheme:dark]"
                 />
@@ -778,27 +812,36 @@ function SalesFilters({
                   required
                   dir="ltr"
                   value={to}
-                  aria-invalid={period.error !== null}
-                  aria-describedby="sales-period-status"
+                  aria-invalid={draftPeriod.error !== null}
+                  aria-describedby="sales-period-validation"
                   onChange={(e) => setTo(e.target.value)}
                   className="mt-2 h-11 min-w-0 bg-background text-foreground focus-visible:ring-[#9B4BA8] dark:[color-scheme:dark]"
                 />
               </div>
             </div>
-            <p className="mt-3 text-xs text-muted-foreground">يتحدث التقرير تلقائيًا عند اختيار التاريخين. يشمل يوم البداية ويوم النهاية بالكامل.</p>
+            <p className="mt-3 text-xs text-muted-foreground">يشمل التقرير يوم البداية ويوم النهاية بالكامل.</p>
           </div>
         )}
-        <div id="sales-period-status" aria-live="polite" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-          {period.error ? (
-            <span role="alert" className="font-semibold text-red-600 dark:text-red-400">
-              {period.error === "order" ? "تاريخ البداية يجب ألا يكون بعد تاريخ النهاية." : "اختر تاريخ البداية وتاريخ النهاية لعرض التقرير."}
-            </span>
-          ) : (
-            <>
-              <span className="font-medium">الفترة المحددة: {period.from ? <span dir="ltr" className="inline-block tabular-nums">{period.from} — {period.to}</span> : t("all_time")}</span>
-              {resultCount !== null && <span className="text-muted-foreground">{resultCount.toLocaleString("en-US")} عملية بيع</span>}
-            </>
-          )}
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <Button type="button" disabled={!!draftPeriod.error || isApplying}
+            onClick={onApply}
+            className="h-12 w-full bg-[#9B4BA8] px-10 text-base font-bold text-white shadow-sm hover:bg-[#7B2C8E] sm:w-auto">
+            {isApplying ? "جاري التطبيق..." : "تطبيق"}
+          </Button>
+          <div id="sales-period-validation" aria-live="polite" className="text-sm">
+            {draftPeriod.error ? (
+              <span role="alert" className="font-semibold text-red-600 dark:text-red-400">
+                {draftPeriod.error === "order" ? "تاريخ البداية يجب ألا يكون بعد تاريخ النهاية." : "اختر تاريخ البداية وتاريخ النهاية لعرض التقرير."}
+              </span>
+            ) : pending ? (
+              <span className="text-amber-700 dark:text-amber-300">اضغط تطبيق لتحديث النتائج بالفترة والمخزن المختارين.</span>
+            ) : null}
+          </div>
+        </div>
+        <div id="sales-period-status" aria-live="polite" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-muted/60 p-3 text-sm">
+          <span className="font-semibold">الفترة المطبقة: {period.from ? <span dir="ltr" className="inline-block tabular-nums">{period.from} — {period.to}</span> : t("all_time")}</span>
+          <span className="text-muted-foreground">{appliedWarehouse === ALL_WAREHOUSES ? "كل المخازن" : warehouseName(warehouses, appliedWarehouse)}</span>
+          {resultCount !== null && <span className="font-medium">{resultCount.toLocaleString("en-US")} عملية بيع</span>}
         </div>
       </div>
     </Card>
@@ -820,80 +863,44 @@ function SalesOverview({
 }) {
   const cards = [
     {
-      title: "إجمالي قيمة البيع",
-      value: fmtMoney(stats.totalSales, lang),
-      description: "قيمة البيع المسجلة للفترة.",
-      icon: Wallet,
-      box:
-        "bg-[#9B4BA8]/10 text-[#9B4BA8] dark:bg-[#9B4BA8]/20 dark:text-[#C084CC]",
-      accent:
-        "from-[#7B2C8E] via-[#9B4BA8] to-[#C084CC]",
-    },
-
-    {
+      id: "sold-quantity",
       title: "إجمالي عدد القطع المباعة",
       value: stats.totalQty.toLocaleString("en-US"),
-      description: "مجموع الكميات في الفترة.",
+      description: "قطعة مباعة خلال الفترة المطبقة.",
       icon: ShoppingCart,
-      box:
-        "bg-[#9B4BA8]/10 text-[#9B4BA8] dark:bg-[#9B4BA8]/20 dark:text-[#C084CC]",
-      accent:
-        "from-[#9B4BA8] to-[#C084CC]",
+      box: "bg-[#9B4BA8]/10 text-[#9B4BA8] dark:bg-[#9B4BA8]/20 dark:text-[#C084CC]",
+      accent: "from-[#9B4BA8] to-[#C084CC]",
     },
-
     {
-      title: "إجمالي التكلفة المقدّرة",
+      id: "sold-cost",
+      title: "إجمالي تكلفة القطع المباعة",
       value: reportCostTotal(stats, costsReady, lang),
-      description: !costsReady ? "أسعار التكلفة غير متاحة حاليًا." : stats.missingCostRows > 0 ? "التكلفة المتاحة فقط (غير مكتملة)." : "بسعر الشراء الحالي للمخزون.",
+      description: !costsReady ? "أسعار التكلفة غير متاحة حاليًا." : stats.missingCostRows > 0 ? "التكلفة المتاحة فقط (غير مكتملة)." : "بسعر التكلفة الحالي المسجل في المخزون.",
       icon: Boxes,
       box: "bg-[#9B4BA8]/10 text-[#9B4BA8] dark:bg-[#9B4BA8]/20 dark:text-[#C084CC]",
       accent: "from-[#7B2C8E] via-[#9B4BA8] to-[#C084CC]",
     },
-
     {
-      title: "عدد عمليات البيع",
-      value:
-        stats.transactions.toLocaleString(),
-      description:
-        "عدد العمليات المسجلة.",
-      icon: Layers,
-      box:
-        "bg-[#7B2C8E]/10 text-[#7B2C8E] dark:bg-[#7B2C8E]/20 dark:text-[#C084CC]",
-      accent:
-        "from-[#7B2C8E] to-[#9B4BA8]",
-    },
-
-    {
-      title: "متوسط عملية البيع",
-      value: fmtMoney(
-        stats.averageSale,
-        lang,
-      ),
-      description:
-        "متوسط قيمة العملية.",
-      icon: TrendingUp,
-      box:
-        "bg-[#C084CC]/15 text-[#7B2C8E] dark:bg-[#C084CC]/20 dark:text-[#C084CC]",
-      accent:
-        "from-[#C084CC] to-[#9B4BA8]",
+      id: "sold-revenue",
+      title: "إجمالي سعر البيع",
+      value: fmtMoney(stats.totalSales, lang),
+      description: "قيمة البيع الفعلية المسجلة للفترة.",
+      icon: Wallet,
+      box: "bg-[#9B4BA8]/10 text-[#9B4BA8] dark:bg-[#9B4BA8]/20 dark:text-[#C084CC]",
+      accent: "from-[#7B2C8E] via-[#9B4BA8] to-[#C084CC]",
     },
   ];
 
   return (
-    <section className="space-y-4">
-      <SectionTitle
-        icon={ShoppingCart}
-        title="نظرة عامة على المبيعات"
-        description="أهم أرقام المبيعات للفترة والمخزن المحددين."
-      />
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+    <section aria-label="إجماليات الفترة المطبقة" className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-3">
         {cards.map((card) => {
           const Icon = card.icon;
 
           return (
             <Card
               key={card.title}
+              data-testid={card.id}
               className="group relative overflow-hidden border-slate-200 bg-white p-5 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-[#9B4BA8]/30 hover:shadow-lg dark:border-slate-800 dark:bg-[#0B080D]"
             >
               <div

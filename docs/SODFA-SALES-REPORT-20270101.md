@@ -11,3 +11,10 @@
 - Existing project-wide TypeScript diagnostics are unrelated to this update; production build is the applicable local smoke check.
 
 - Production release preparation: this sales patch is reapplied to the published `db2b1f0` auth baseline; the independent damaged-return/expense patch is excluded pending its separate live-storage test.
+
+### Follow-up: explicit Apply and inventory cost mapping
+
+- Draft dates, preset and warehouse remain separate from the applied report until the user clicks Apply. Invalid dates cannot be applied and preserve the previous report.
+- The three primary totals immediately follow the filter: quantity, cost and recorded sale revenue. Apply refreshes sales and inventory cost reads.
+- The prior cost mapping was incorrect: the inventory form saves its cost field (Product.price) in inventory.sale_price, not purchase_price. The report now reads sale_price as unit_cost. It still uses the actual recorded sales totals, not the current suggested selling price.
+- Historical cost snapshots are not available in sales; cost totals use the currently stored inventory cost. Missing costs are shown as unavailable/partial. No schema changes or writes are made by this report.

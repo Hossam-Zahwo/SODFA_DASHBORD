@@ -44,7 +44,7 @@ test("quantity-weighted sales, actual recorded totals, zero cost, missing cost a
     sale("d", "P3", "2026-12-11", 1, 20),
     sale("w2", "P1", "2026-12-11", 10, 500, "W2"),
   ];
-  const costs = makeSalesCostMap([{ product_id: "P1", purchase_price: 40 }, { product_id: "P2", purchase_price: 0 }, { product_id: "P3", purchase_price: null }]);
+  const costs = makeSalesCostMap([{ product_id: "P1", unit_cost: 40 }, { product_id: "P2", unit_cost: 0 }, { product_id: "P3", unit_cost: null }]);
   const scoped = filterReportSales(sales, resolveSalesPeriod("custom", "2026-12-10", "2026-12-11"), "W1", "all");
   const stats = summarizeSalesReport(scoped, costs);
   assert.equal(stats.totalQty, 10);
@@ -62,7 +62,7 @@ test("quantity-weighted sales, actual recorded totals, zero cost, missing cost a
 test("all products without a 12-row cap; unlinked or same-name products never acquire guessed cost", () => {
   const sales = Array.from({ length: 15 }, (_, i) => ({ ...sale(String(i), "P" + i, "2026-12-10", 1, 12), product_name: "Same name" }));
   sales.push({ ...sale("legacy", "", "2026-12-10", 1, 10), product_name: "Same name" });
-  const report = summarizeSalesReport(sales, makeSalesCostMap([{ product_id: "P1", purchase_price: 5 }]));
+  const report = summarizeSalesReport(sales, makeSalesCostMap([{ product_id: "P1", unit_cost: 5 }]));
   assert.equal(report.soldProducts.length, 16);
   assert.equal(report.missingCostQty, 15);
   assert.equal(report.knownCost, 5);

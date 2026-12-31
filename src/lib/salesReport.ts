@@ -66,14 +66,14 @@ export function filterReportSales(sales: Sale[], period: SalesPeriod, warehouse:
   });
 }
 
-export type SalesCostBasis = { product_id: string; purchase_price: number | null };
+export type SalesCostBasis = { product_id: string; unit_cost: number | null };
 export type SalesCostMap = ReadonlyMap<string, number>;
 
 export function makeSalesCostMap(rows: SalesCostBasis[]): SalesCostMap {
   const map = new Map<string, number>();
   for (const row of rows) {
-    if (row.product_id && row.purchase_price !== null && Number.isFinite(row.purchase_price) && row.purchase_price >= 0) {
-      map.set(row.product_id, row.purchase_price);
+    if (row.product_id && row.unit_cost !== null && Number.isFinite(row.unit_cost) && row.unit_cost >= 0) {
+      map.set(row.product_id, row.unit_cost);
     }
   }
   return map;

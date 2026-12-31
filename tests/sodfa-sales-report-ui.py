@@ -23,7 +23,7 @@ sales += [sale("before","A","2026-12-09",100,999),sale("after","A","2026-12-12",
 sales += [sale("extra-"+str(i),"Extra"+str(i),"2026-12-10",1,10) for i in range(13)]
 sales.sort(key=lambda x: (x["created_at"],x["sale_id"]),reverse=True)
 def product(id,cost,warehouse="QA-W1"):
-    return {"product_id":id,"product_name":id,"barcode":id,"warehouse":warehouse,"purchase_price":cost,"selling_price":123,"sale_price":123,"stock_qty":20,"remaining_qty":20}
+    return {"product_id":id,"product_name":id,"barcode":id,"warehouse":warehouse,"purchase_price":0,"selling_price":123,"sale_price":cost,"stock_qty":20,"remaining_qty":20}
 inventory = [product("A",40),product("B",0,"QA-W2"),product("RECENT",1)]+[product("Extra"+str(i),2) for i in range(13)]
 tables = {
     "sales":sales,"inventory":inventory,
@@ -43,7 +43,7 @@ def respond(route):
             writes.append((table,method)); route.fulfill(status=400,json={"message":"No writes allowed in test"}); return
         data=tables.get(table,[])
         select=query.get("select",["*"])[0]
-        cost_request=table=="inventory" and select=="product_id,purchase_price"
+        cost_request=table=="inventory" and select=="product_id,sale_price"
         if cost_request and cost_failure[0]:
             route.fulfill(status=500,json={"message":"Mock cost failure"});return
         if "range" in req.headers:
@@ -70,11 +70,27 @@ with sync_playwright() as p:
     page.get_by_role("button",name="فترة مخصصة",exact=True).click(timeout=30000)
     from_date=page.get_by_label("من تاريخ",exact=True)
     to_date=page.get_by_label("إلى تاريخ",exact=True)
+    apply=page.get_by_role("button",name="تطبيق",exact=True)
+    summary=page.get_by_role("region",name="إجماليات الفترة المطبقة")
+    expect(summary).to_be_visible(timeout=20000)
+    initial_summary=summary.inner_text()
+    initial_period=page.locator("#sales-period-status").inner_text()
     from_date.fill("2026-12-10"); to_date.fill("2026-12-11")
+    expect(page.get_by_text("اضغط تطبيق لتحديث النتائج بالفترة والمخزن المختارين.")).to_be_visible()
+    assert summary.inner_text()==initial_summary
+    assert page.locator("#sales-period-status").inner_text()==initial_period
+    apply.click()
     table=page.get_by_role("table",name="تفاصيل المنتجات المباعة")
     expect(table).to_be_visible(timeout=20000)
     expect(table.locator("tbody tr")).to_have_count(16)
     expect(page.get_by_text("17 عملية بيع",exact=True)).to_be_visible()
+    expect(page.locator("#sales-period-status")).to_contain_text("2026-12-10")
+    expect(page.locator("#sales-period-status")).to_contain_text("2026-12-11")
+    expect(summary.get_by_test_id("sold-quantity")).to_contain_text("23")
+    expect_number(summary.get_by_test_id("sold-cost"),226)
+    expect_number(summary.get_by_test_id("sold-revenue"),910)
+    assert any(t=="inventory" and sel=="product_id,sale_price" for t,_,_,sel in reads)
+
     a=table.locator("tbody tr").filter(has=page.get_by_text("SKU: A",exact=True))
     expect(a).to_have_count(1)
     cells=a.locator("td")
@@ -93,24 +109,33 @@ with sync_playwright() as p:
 
     # Same day and warehouse filtering
     from_date.fill("2026-12-11")
+    expect(table.locator("tbody tr")).to_have_count(16)
+    apply.click()
     expect(table.locator("tbody tr")).to_have_count(3)
     page.get_by_role("combobox").filter(has_text="كل المخازن").click()
     page.get_by_role("option",name="QA Warehouse 1").click()
+    expect(table.locator("tbody tr")).to_have_count(3)
+    apply.click()
     expect(table.locator("tbody tr")).to_have_count(2)
     expect_number(table.locator("tfoot tr td").nth(1),4)
     expect_number(table.locator("tfoot tr td").nth(5),380)
     from_date.fill("2026-12-12")
     expect(page.get_by_text("تاريخ البداية يجب ألا يكون بعد تاريخ النهاية.")).to_be_visible()
-    expect(table).to_have_count(0)
+    expect(apply).to_be_disabled()
+    expect(table.locator("tbody tr")).to_have_count(2)
     from_date.fill("")
     expect(page.get_by_text("اختر تاريخ البداية وتاريخ النهاية لعرض التقرير.")).to_be_visible()
+    expect(apply).to_be_disabled()
     from_date.fill("2026-12-10"); to_date.fill("2026-12-11")
+    apply.click()
     expect(table.locator("tbody tr")).to_have_count(15)
     print("PASS: single day, warehouse, invalid and empty dates",flush=True)
 
     page.set_viewport_size({"width":390,"height":844})
     expect(from_date).to_be_visible()
     expect(to_date).to_be_visible()
+    expect(apply).to_be_visible()
+    expect(summary).to_be_visible()
     from_date.scroll_into_view_if_needed()
     page.screenshot(path="/tmp/sodfa-sales-date-mobile.png",full_page=False)
     mobile=page.get_by_role("region",name="تفاصيل المنتجات المباعة للموبايل")
@@ -131,6 +156,7 @@ with sync_playwright() as p:
     page.reload()
     page.get_by_role("button",name="فترة مخصصة",exact=True).click(timeout=30000)
     page.get_by_label("من تاريخ").fill("2026-12-10"); page.get_by_label("إلى تاريخ").fill("2026-12-11")
+    page.get_by_role("button",name="تطبيق",exact=True).click()
     expect(page.get_by_text("تعذر تحميل أسعار التكلفة؛ لا تُعتبر التكلفة صفرًا.")).to_be_visible(timeout=15000)
     expect(page.get_by_role("table",name="تفاصيل المنتجات المباعة").locator("tfoot tr td").nth(4)).to_have_text("غير متاح")
     assert not writes, writes
