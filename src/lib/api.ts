@@ -3855,6 +3855,34 @@ export const api = {
     }
   },
 
+  // Report ownership is based on the warehouse recorded on each sale.
+  // Include inactive warehouses so historical sales are not silently lost.
+  // Do not use the active-only warehouse list used by the selling interface.
+  salesReportWarehouses: async (): Promise<Warehouse[]> => {
+    const warehouses: Warehouse[] = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase
+        .from("warehouses")
+        .select("warehouse_id,warehouse_name,business_id,active")
+        .order("warehouse_id")
+        .range(offset, offset + pageSize - 1);
+
+      if (error) throw supabaseError(error);
+      for (const row of data ?? []) {
+        const id = s(row.warehouse_id);
+        if (!id) continue;
+        warehouses.push({
+          warehouse_id: id,
+          warehouse_name: s(row.warehouse_name) || id,
+          business_id: row.business_id == null ? null : s(row.business_id),
+          active: row.active !== false,
+        });
+      }
+      if (!data || data.length < pageSize) return warehouses;
+    }
+  },
+
   // Inventory UI stores the entered cost (Product.price) in sale_price.
   // selling_price is the suggested selling price; sales store actual revenue.
   // Sales do not store a historical cost snapshot. Read current cost only.

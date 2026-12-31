@@ -53,6 +53,7 @@ import {
   useInventory,
   useSales,
   useSalesReportCosts,
+  useSalesReportWarehouses,
   useWarehouses,
 } from "@/hooks/useSodfa";
 
@@ -77,6 +78,7 @@ import {
   filterReportSales,
   makeSalesCostMap,
   resolveSalesPeriod,
+  scopeSalesByCompany,
   saleUnitCost,
   salesDay,
   summarizeSalesReport,
@@ -176,11 +178,13 @@ const RANGES: SalesRange[] = [
 function SalesPage() {
   const { t, lang } = useI18n();
 
-  const { selectedCompanyId } = useCompany();
+  const { selectedCompanyId, selectedCompany } = useCompany();
+  const companyLabel = selectedCompany.name === "MEME" ? "ميمي (MEME)" : "صدفة (SODFA)";
   const inventory = useInventory(selectedCompanyId);
   const warehouses = useWarehouses(selectedCompanyId);
   const sales = useSales();
   const reportCosts = useSalesReportCosts();
+  const reportWarehouses = useSalesReportWarehouses();
 
   const [cart, setCart] = useState<CartLine[]>([]);
   const [manual, setManual] = useState("");
@@ -192,13 +196,26 @@ function SalesPage() {
   const [from, setFrom] = useState(() => resolveSalesPeriod("month").from);
   const [to, setTo] = useState(() => resolveSalesPeriod("month").to);
 
-  const [wh, setWh] =
-    useState(ALL_WAREHOUSES);
+  const [warehouseState, setWarehouseState] = useState({
+    companyId: selectedCompanyId,
+    draft: ALL_WAREHOUSES,
+    applied: ALL_WAREHOUSES,
+  });
+  // Reset warehouse selection before rendering a new company, retaining the
+  // applied date range. No other company's warehouse filter can carry over.
+  if (warehouseState.companyId !== selectedCompanyId) {
+    setWarehouseState({ companyId: selectedCompanyId, draft: ALL_WAREHOUSES, applied: ALL_WAREHOUSES });
+  }
+
+  const wh = warehouseState.companyId === selectedCompanyId ? warehouseState.draft : ALL_WAREHOUSES;
+  const appliedWarehouse = warehouseState.companyId === selectedCompanyId ? warehouseState.applied : ALL_WAREHOUSES;
+  const setWh = (value: string) => setWarehouseState(current =>
+    current.companyId === selectedCompanyId ? { ...current, draft: value } : current
+  );
 
   const [applied, setApplied] = useState(() => ({
     range: "month" as RangeKey,
     period: resolveSalesPeriod("month"),
-    warehouse: ALL_WAREHOUSES,
   }));
   const [isApplying, setIsApplying] = useState(false);
 
@@ -479,21 +496,35 @@ function SalesPage() {
   const draftPeriod = resolveSalesPeriod(range, from, to);
   const period = applied.period;
   const pending = range !== applied.range || draftPeriod.from !== period.from ||
-    draftPeriod.to !== period.to || wh !== applied.warehouse || !!draftPeriod.error;
+    draftPeriod.to !== period.to || wh !== appliedWarehouse || !!draftPeriod.error;
 
   const applyFilters = async () => {
-    if (draftPeriod.error || isApplying) return;
+    if (draftPeriod.error || isApplying || !reportWarehouses.isSuccess) return;
     setIsApplying(true);
-    setApplied({ range, period: draftPeriod, warehouse: wh });
+    setApplied({ range, period: draftPeriod });
+    setWarehouseState(current => current.companyId === selectedCompanyId ? { ...current, applied: wh } : current);
     try {
-      await Promise.all([sales.refetch(), reportCosts.refetch()]);
+      await Promise.all([sales.refetch(), reportCosts.refetch(), reportWarehouses.refetch()]);
     } finally {
       setIsApplying(false);
     }
   };
+  const companyWarehouses = useMemo(
+    () => (reportWarehouses.data ?? []).filter(w => w.business_id === selectedCompanyId)
+      .sort((a, b) => a.warehouse_name.localeCompare(b.warehouse_name)),
+    [reportWarehouses.data, selectedCompanyId],
+  );
+  const ownership = useMemo(
+    () => scopeSalesByCompany(sales.data ?? [], reportWarehouses.data ?? [], selectedCompanyId),
+    [sales.data, reportWarehouses.data, selectedCompanyId],
+  );
   const filteredSales = useMemo(
-    () => filterReportSales(sales.data ?? [], period, applied.warehouse, ALL_WAREHOUSES),
-    [sales.data, period, applied.warehouse],
+    () => filterReportSales(ownership.companySales, period, appliedWarehouse, ALL_WAREHOUSES),
+    [ownership.companySales, period, appliedWarehouse],
+  );
+  const unassignedCount = useMemo(
+    () => filterReportSales(ownership.unassignedSales, period, ALL_WAREHOUSES, ALL_WAREHOUSES).length,
+    [ownership.unassignedSales, period],
   );
   const costMap = useMemo(
     () => makeSalesCostMap(reportCosts.isSuccess ? reportCosts.data ?? [] : []),
@@ -503,7 +534,7 @@ function SalesPage() {
     () => summarizeSalesReport(filteredSales, costMap),
     [filteredSales, costMap],
   );
-  const reportReady = !isApplying && sales.isSuccess;
+  const reportReady = !isApplying && sales.isSuccess && reportWarehouses.isSuccess;
 
   /* ============================================================
      PAGE
@@ -549,7 +580,7 @@ function SalesPage() {
 
               <div>
                 <p className="text-xs text-white/50">
-                  إجمالي البيع للفترة
+                  إجمالي البيع للفترة — {companyLabel}
                 </p>
 
                 <p className="mt-1 text-xl font-bold">
@@ -569,21 +600,26 @@ function SalesPage() {
           setTo={setTo}
           wh={wh}
           setWh={setWh}
-          warehouses={
-            warehouses.data ?? []
-          }
+          warehouses={companyWarehouses}
+          companyLabel={companyLabel}
+          membershipReady={reportWarehouses.isSuccess}
           t={t}
           period={period}
           draftPeriod={draftPeriod}
-          appliedWarehouse={applied.warehouse}
+          appliedWarehouse={appliedWarehouse}
           pending={pending}
           isApplying={isApplying}
           onApply={applyFilters}
           resultCount={reportReady ? salesStats.transactions : null}
         />
 
-        {isApplying || sales.isLoading ? (
-          <Blocks.Loading label="جاري تطبيق الفلتر وتحميل المبيعات..." />
+        {isApplying || sales.isLoading || reportWarehouses.isLoading ? (
+          <Blocks.Loading label="جاري تحميل مبيعات الشركة المختارة..." />
+        ) : reportWarehouses.isError ? (
+          <Card className="p-4">
+            <p role="alert">تعذر تحميل ربط المخازن بالشركات؛ لا يمكن عرض إجماليات دقيقة.</p>
+            <Button size="sm" variant="outline" className="mt-2" onClick={() => void reportWarehouses.refetch()}>إعادة المحاولة</Button>
+          </Card>
         ) : sales.isError ? (
           <Blocks.Error label={errorMessage(sales.error, lang)} />
         ) : reportReady ? (
@@ -616,6 +652,11 @@ function SalesPage() {
           <>
             <Card className="border-[#9B4BA8]/30 bg-[#151019] p-4 text-sm leading-6 text-slate-100">
               <p>التكلفة محسوبة بسعر التكلفة الحالي المسجل لكل منتج في المخزون، لأن سجل البيع لا يحفظ تكلفة القطعة وقت البيع. سعر البيع والإجماليات مأخوذة من سجل المبيعات نفسه.</p>
+              {unassignedCount > 0 && (
+                <p role="status" className="mt-2 font-semibold">
+                  توجد {unassignedCount.toLocaleString("en-US")} عملية بيع في الفترة لا ترتبط بمخزن تابع لشركة معروفة، لذلك لا تدخل في إجماليات أي شركة.
+                </p>
+              )}
               {reportCosts.isLoading ? <p role="status">جاري تحميل أسعار التكلفة...</p> : reportCosts.isError ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <span role="alert">تعذر تحميل أسعار التكلفة؛ لا تُعتبر التكلفة صفرًا.</span>
@@ -641,9 +682,7 @@ function SalesPage() {
               sales={sales}
               filteredSales={filteredSales}
               costs={costMap}
-              warehouses={
-                warehouses.data ?? []
-              }
+              warehouses={companyWarehouses}
               inventory={
                 inventory.data ?? []
               }
@@ -697,6 +736,8 @@ function SalesFilters({
   wh,
   setWh,
   warehouses,
+  companyLabel,
+  membershipReady,
   t,
   period,
   draftPeriod,
@@ -723,6 +764,8 @@ function SalesFilters({
     value: string,
   ) => void;
   warehouses: any[];
+  companyLabel: string;
+  membershipReady: boolean;
   t: any;
   period: SalesPeriod;
   draftPeriod: SalesPeriod;
@@ -742,11 +785,11 @@ function SalesFilters({
 
           <div>
             <h2 className="font-bold text-slate-900 dark:text-white">
-              تحليل المبيعات
+              تحليل المبيعات — {companyLabel}
             </h2>
 
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              اختر الفترة والمخزن ثم اضغط تطبيق لعرض الإجماليات.
+              اختر الشركة من أعلى الصفحة، ثم اختر الفترة والمخزن واضغط تطبيق.
             </p>
           </div>
         </div>
@@ -823,7 +866,7 @@ function SalesFilters({
           </div>
         )}
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-          <Button type="button" disabled={!!draftPeriod.error || isApplying}
+          <Button type="button" disabled={!!draftPeriod.error || isApplying || !membershipReady}
             onClick={onApply}
             className="h-12 w-full bg-[#9B4BA8] px-10 text-base font-bold text-white shadow-sm hover:bg-[#7B2C8E] sm:w-auto">
             {isApplying ? "جاري التطبيق..." : "تطبيق"}
@@ -839,8 +882,9 @@ function SalesFilters({
           </div>
         </div>
         <div id="sales-period-status" aria-live="polite" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-muted/60 p-3 text-sm">
+          <span className="font-bold text-[#7B2C8E] dark:text-[#C084CC]">الشركة: {companyLabel}</span>
           <span className="font-semibold">الفترة المطبقة: {period.from ? <span dir="ltr" className="inline-block tabular-nums">{period.from} — {period.to}</span> : t("all_time")}</span>
-          <span className="text-muted-foreground">{appliedWarehouse === ALL_WAREHOUSES ? "كل المخازن" : warehouseName(warehouses, appliedWarehouse)}</span>
+          <span className="text-muted-foreground">{appliedWarehouse === ALL_WAREHOUSES ? "كل مخازن الشركة" : warehouseName(warehouses, appliedWarehouse)}</span>
           {resultCount !== null && <span className="font-medium">{resultCount.toLocaleString("en-US")} عملية بيع</span>}
         </div>
       </div>

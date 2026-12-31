@@ -6,6 +6,7 @@ from playwright.sync_api import sync_playwright, expect
 
 BASE = "http://127.0.0.1:4190"
 company = "c42520ea-c682-4090-a41a-a6b2d03f9087"
+mimi_company = "57bade9c-6b21-486a-a0d5-9e5a07b5a32e"
 uid = "00000000-0000-4000-8000-000000000001"
 enc = lambda x: base64.urlsafe_b64encode(json.dumps(x).encode()).decode().rstrip("=")
 jwt = enc({"alg":"HS256"})+"."+enc({"sub":uid,"exp":int(time.time())+7200})+".dummy"
@@ -21,16 +22,22 @@ sales += [sale("before","A","2026-12-09",100,999),sale("after","A","2026-12-12",
           sale("A1","A","2026-12-10",2,100),sale("A2","A","2026-12-11",3,120),
           sale("other","B","2026-12-11",4,50,"QA-W2"),sale("missing","MISSING","2026-12-11",1,20)]
 sales += [sale("extra-"+str(i),"Extra"+str(i),"2026-12-10",1,10) for i in range(13)]
+sales += [sale("mimi-active","MIMI-A","2026-12-10",7,30,"QA-M1"),
+          sale("mimi-inactive","MIMI-B","2026-12-11",3,20,"QA-M2"),
+          sale("unassigned","ORPHAN","2026-12-11",50,999,"REMOVED-WAREHOUSE")]
 sales.sort(key=lambda x: (x["created_at"],x["sale_id"]),reverse=True)
 def product(id,cost,warehouse="QA-W1"):
     return {"product_id":id,"product_name":id,"barcode":id,"warehouse":warehouse,"purchase_price":0,"selling_price":123,"sale_price":cost,"stock_qty":20,"remaining_qty":20}
 inventory = [product("A",40),product("B",0,"QA-W2"),product("RECENT",1)]+[product("Extra"+str(i),2) for i in range(13)]
+inventory += [product("MIMI-A",6,"QA-M1"),product("MIMI-B",4,"QA-M2"),product("ORPHAN",9,"REMOVED-WAREHOUSE")]
 tables = {
     "sales":sales,"inventory":inventory,
-    "warehouses":[{"warehouse_id":"QA-W1","warehouse_name":"QA Warehouse 1","business_id":company,"active":True},{"warehouse_id":"QA-W2","warehouse_name":"QA Warehouse 2","business_id":company,"active":True}],
+    "warehouses":[{"warehouse_id":"QA-W1","warehouse_name":"QA Warehouse 1","business_id":company,"active":True},{"warehouse_id":"QA-W2","warehouse_name":"QA Warehouse 2","business_id":company,"active":True},
+        {"warehouse_id":"QA-M1","warehouse_name":"QA Mimi Active","business_id":mimi_company,"active":True},
+        {"warehouse_id":"QA-M2","warehouse_name":"QA Mimi Inactive","business_id":mimi_company,"active":False}],
     "businesses":[{"id":company,"name":"SODFA"}],
 }
-reads=[];writes=[];errors=[];cost_failure=[False]
+reads=[];writes=[];errors=[];cost_failure=[False];membership_failure=[False]
 def respond(route):
     req=route.request; u=urlparse(req.url); path=u.path; method=req.method; query=parse_qs(u.query)
     if u.netloc!="127.0.0.1:4190":
@@ -46,6 +53,16 @@ def respond(route):
         cost_request=table=="inventory" and select=="product_id,sale_price"
         if cost_request and cost_failure[0]:
             route.fulfill(status=500,json={"message":"Mock cost failure"});return
+        if table=="warehouses" and select=="warehouse_id,warehouse_name,business_id,active" and membership_failure[0]:
+            route.fulfill(status=500,json={"message":"Mock membership failure"});return
+        # Respect scoped warehouse/inventory requests, while the membership read
+        # deliberately includes both companies and inactive warehouses.
+        if table=="warehouses" and query.get("business_id"):
+            bid=query["business_id"][0].removeprefix("eq.")
+            data=[row for row in data if row.get("business_id")==bid]
+        if table=="inventory" and query.get("warehouse"):
+            ids=query["warehouse"][0].removeprefix("in.").strip("()").split(",")
+            data=[row for row in data if row.get("warehouse") in ids]
         if "range" in req.headers:
             start,end=map(int,req.headers["range"].split("-"));limit=end-start+1
         else:
@@ -131,6 +148,45 @@ with sync_playwright() as p:
     expect(table.locator("tbody tr")).to_have_count(15)
     print("PASS: single day, warehouse, invalid and empty dates",flush=True)
 
+    # Switch only the global company. The applied dates stay unchanged,
+    # warehouse resets to the new company's all-warehouses scope, and every
+    # figure/history row switches independently (including inactive warehouses).
+    company_select=page.get_by_label("اختيار الشركة")
+    company_select.select_option(mimi_company)
+    expect(page.locator("#sales-period-status")).to_contain_text("ميمي (MEME)")
+    expect(page.locator("#sales-period-status")).to_contain_text("2026-12-10")
+    expect(page.locator("#sales-period-status")).to_contain_text("2026-12-11")
+    expect(page.locator("#sales-period-status")).to_contain_text("كل مخازن الشركة")
+    expect(table.locator("tbody tr")).to_have_count(2)
+    expect_number(summary.get_by_test_id("sold-quantity"),10)
+    expect_number(summary.get_by_test_id("sold-cost"),54)
+    expect_number(summary.get_by_test_id("sold-revenue"),270)
+    expect(history.locator("tbody tr")).to_have_count(2)
+    expect(history.get_by_text("mimi-inactive",exact=True)).to_be_visible()
+    expect(history.get_by_text("A1",exact=True)).to_have_count(0)
+    expect(page.get_by_text("توجد 1 عملية بيع في الفترة لا ترتبط بمخزن تابع لشركة معروفة",exact=False)).to_be_visible()
+    page.get_by_role("combobox").filter(has_text="كل المخازن").click()
+    expect(page.get_by_role("option",name="QA Warehouse 1")).to_have_count(0)
+    expect(page.get_by_role("option",name="QA Mimi Inactive")).to_be_visible()
+    page.get_by_role("option",name="QA Mimi Active").click()
+    expect(table.locator("tbody tr")).to_have_count(2)
+    apply.click()
+    expect(table.locator("tbody tr")).to_have_count(1)
+    expect_number(summary.get_by_test_id("sold-quantity"),7)
+    company_select.select_option(company)
+    expect(page.locator("#sales-period-status")).to_contain_text("صدفة (SODFA)")
+    expect(page.locator("#sales-period-status")).to_contain_text("كل مخازن الشركة")
+    expect(table.locator("tbody tr")).to_have_count(16)
+    expect_number(summary.get_by_test_id("sold-quantity"),23)
+    expect_number(summary.get_by_test_id("sold-cost"),226)
+    expect_number(summary.get_by_test_id("sold-revenue"),910)
+    expect(history.get_by_text("mimi-active",exact=True)).to_have_count(0)
+    page.get_by_role("combobox").filter(has_text="كل المخازن").click()
+    page.get_by_role("option",name="QA Warehouse 1").click()
+    apply.click()
+    expect(table.locator("tbody tr")).to_have_count(15)
+    print("PASS: global company scope, inactive warehouses, reset warehouse, retain applied dates, exclude orphan sales",flush=True)
+
     page.set_viewport_size({"width":390,"height":844})
     expect(from_date).to_be_visible()
     expect(to_date).to_be_visible()
@@ -162,4 +218,13 @@ with sync_playwright() as p:
     assert not writes, writes
     assert not errors, errors
     print("PASS: costs API failure preserves sales and shows unavailable instead of zero",flush=True)
+    cost_failure[0]=False
+    membership_failure[0]=True
+    page.reload()
+    expect(page.get_by_text("تعذر تحميل ربط المخازن بالشركات؛ لا يمكن عرض إجماليات دقيقة.")).to_be_visible(timeout=15000)
+    expect(page.get_by_role("region",name="إجماليات الفترة المطبقة")).to_have_count(0)
+    expect(page.get_by_role("button",name="تطبيق",exact=True)).to_be_disabled()
+    assert not writes, writes
+    assert not errors, errors
+    print("PASS: membership API failure never exposes unscoped sales or zero totals",flush=True)
     browser.close()

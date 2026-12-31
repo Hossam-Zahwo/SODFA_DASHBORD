@@ -18,3 +18,10 @@
 - The three primary totals immediately follow the filter: quantity, cost and recorded sale revenue. Apply refreshes sales and inventory cost reads.
 - The prior cost mapping was incorrect: the inventory form saves its cost field (Product.price) in inventory.sale_price, not purchase_price. The report now reads sale_price as unit_cost. It still uses the actual recorded sales totals, not the current suggested selling price.
 - Historical cost snapshots are not available in sales; cost totals use the currently stored inventory cost. Missing costs are shown as unavailable/partial. No schema changes or writes are made by this report.
+
+### Follow-up: company isolation
+
+- The sales page now scopes every report total, product detail, analytics and sales-history row by the global company selection. Ownership matches the sale's saved warehouse ID to that warehouse's current business_id; the product's current warehouse is not used to infer ownership.
+- Inactive warehouses are included in historical reporting. Records with missing/unassigned warehouse IDs are excluded from all company totals and flagged when present in the applied period.
+- Switching companies keeps the applied date range and resets the warehouse filter to all warehouses belonging to the newly selected company. Warehouse choices are scoped to that company. Date/warehouse drafts still require Apply.
+- If warehouse ownership cannot be fetched, no company totals are shown. Other screens and sale/inventory write operations remain unchanged.

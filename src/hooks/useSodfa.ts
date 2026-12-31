@@ -76,6 +76,14 @@ export const useSales = () =>
     ...common,
   });
 
+// Read every warehouse (including inactive), with its company assignment.
+export const useSalesReportWarehouses = () =>
+  useQuery({
+    queryKey: [...keys.warehouses, "sales-report-membership"],
+    queryFn: api.salesReportWarehouses,
+    ...common,
+  });
+
 // A lightweight, independently cached read for the sales report.
 export const useSalesReportCosts = () =>
   useQuery({

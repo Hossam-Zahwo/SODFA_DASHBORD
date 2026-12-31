@@ -1,4 +1,4 @@
-import type { Sale } from "./api";
+import type { Sale, Warehouse } from "./api";
 import type { RangeKey } from "./dates";
 
 // Date-only database fields already represent calendar dates; don't shift them
@@ -64,6 +64,20 @@ export function filterReportSales(sales: Sale[], period: SalesPeriod, warehouse:
     const day = salesDay(sale.sale_date);
     return day !== null && day >= period.from && day <= period.to;
   });
+}
+
+// A sale belongs to the company of its recorded warehouse, not the product's
+// current warehouse. Never infer ownership from a name or an unknown ID.
+export function scopeSalesByCompany(sales: Sale[], warehouses: Warehouse[], companyId: string) {
+  const byWarehouse = new Map(warehouses.map(w => [w.warehouse_id, w.business_id]));
+  const companySales: Sale[] = [];
+  const unassignedSales: Sale[] = [];
+  for (const sale of sales) {
+    const owner = byWarehouse.get(sale.warehouse);
+    if (!owner) unassignedSales.push(sale);
+    else if (owner === companyId) companySales.push(sale);
+  }
+  return { companySales, unassignedSales };
 }
 
 export type SalesCostBasis = { product_id: string; unit_cost: number | null };
