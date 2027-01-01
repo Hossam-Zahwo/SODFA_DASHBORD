@@ -30,8 +30,23 @@ def product(id,cost,warehouse="QA-W1"):
     return {"product_id":id,"product_name":id,"barcode":id,"warehouse":warehouse,"purchase_price":0,"selling_price":123,"sale_price":cost,"stock_qty":20,"remaining_qty":20}
 inventory = [product("A",40),product("B",0,"QA-W2"),product("RECENT",1)]+[product("Extra"+str(i),2) for i in range(13)]
 inventory += [product("MIMI-A",6,"QA-M1"),product("MIMI-B",4,"QA-M2"),product("ORPHAN",9,"REMOVED-WAREHOUSE")]
+def ret(id, product_id, date, qty, value, wh):
+    return {"return_id":id,"product_id":product_id,"product_name":product_id,"warehouse":wh,"return_date":date,"qty":qty,"return_total":value,"unit_sale_price":value/qty}
+def expense(id, owner, description, amount, date, company_id=company, status="completed"):
+    return {"id":id,"business_id":company_id,"transaction_date":date+"T12:00:00Z","amount":amount,"description":description,"expense_owner":owner,"status":status,"currency":"EGP","transaction_type":"expense"}
+returns_data=[ret("R-A","A","2026-12-10",1,100,"QA-W1"),ret("R-M","MIMI-A","2026-12-10",2,60,"QA-M1"),
+              ret("R-AFTER","A","2026-12-12",2,200,"QA-W1")]
+expenses_data=[expense("EX-MOHAMED","","محمد",30,"2026-12-10"),expense("EX-VENDOR","MEME","دفعة",40,"2026-12-10"),
+               expense("EX-PACK","","مواد تغليف",10,"2026-12-10"),expense("EX-MIMI","","محمد",100,"2026-12-10",mimi_company),
+               expense("EX-PENDING","","راتب",999,"2026-12-10",status="pending"),
+               expense("EX-AFTER","","راتب",999,"2026-12-12"),
+               {**expense("TRANSFER","","تحويل",999,"2026-12-10"),"transaction_type":"transfer"}]
+damaged_data=[{"damaged_return_id":"D-A","warehouse_id":"QA-W1","warehouse":"QA-W1","return_date":"2026-12-10","quantity":2,
+              "total_value":90,"compensation_status":"partial","compensation_amount":20},
+              {"damaged_return_id":"D-M","warehouse_id":"QA-M1","warehouse":"QA-M1","return_date":"2026-12-10","quantity":1,
+              "total_value":30,"compensation_status":"pending","compensation_amount":0}]
 tables = {
-    "sales":sales,"inventory":inventory,
+    "sales":sales,"inventory":inventory,"returns":returns_data,"transactions":expenses_data,"damaged_returns":damaged_data,
     "warehouses":[{"warehouse_id":"QA-W1","warehouse_name":"QA Warehouse 1","business_id":company,"active":True},{"warehouse_id":"QA-W2","warehouse_name":"QA Warehouse 2","business_id":company,"active":True},
         {"warehouse_id":"QA-M1","warehouse_name":"QA Mimi Active","business_id":mimi_company,"active":True},
         {"warehouse_id":"QA-M2","warehouse_name":"QA Mimi Inactive","business_id":mimi_company,"active":False}],
@@ -60,6 +75,13 @@ def respond(route):
         if table=="warehouses" and query.get("business_id"):
             bid=query["business_id"][0].removeprefix("eq.")
             data=[row for row in data if row.get("business_id")==bid]
+        if table=="transactions":
+            if query.get("business_id"):
+                bid=query["business_id"][0].removeprefix("eq.")
+                data=[row for row in data if row.get("business_id")==bid]
+            if query.get("transaction_type"):
+                tx_type=query["transaction_type"][0].removeprefix("eq.")
+                data=[row for row in data if row.get("transaction_type")==tx_type]
         if table=="inventory" and query.get("warehouse"):
             ids=query["warehouse"][0].removeprefix("in.").strip("()").split(",")
             data=[row for row in data if row.get("warehouse") in ids]
@@ -161,6 +183,12 @@ with sync_playwright() as p:
     expect_number(summary.get_by_test_id("sold-quantity"),10)
     expect_number(summary.get_by_test_id("sold-cost"),54)
     expect_number(summary.get_by_test_id("sold-revenue"),270)
+    expect_number(page.get_by_test_id("returned-quantity"),2)
+    expect_number(page.get_by_test_id("net-revenue"),210)
+    expect_number(page.get_by_test_id("gross-profit"),168)
+    expect_number(page.get_by_test_id("net-profit"),168)
+    expect(page.get_by_role("checkbox",name="خصم محمد",exact=False)).to_have_count(1)
+    expect(page.get_by_role("checkbox",name="خصم دفعة",exact=False)).to_have_count(0)
     expect(history.locator("tbody tr")).to_have_count(2)
     expect(history.get_by_text("mimi-inactive",exact=True)).to_be_visible()
     expect(history.get_by_text("A1",exact=True)).to_have_count(0)
@@ -206,6 +234,38 @@ with sync_playwright() as p:
     page.screenshot(path="/tmp/sodfa-sales-desktop.png",full_page=False)
     assert not writes, writes
     print("PASS: mobile layout and no database writes",flush=True)
+
+    # A day with fully known costs, one normal return and one damaged record.
+    # The damaged record is reported separately, not treated as a refund.
+    from_date.fill("2026-12-10"); to_date.fill("2026-12-10")
+    apply.click()
+    expect_number(page.get_by_test_id("returned-quantity"),1)
+    expect_number(page.get_by_test_id("returned-value"),100)
+    expect_number(page.get_by_test_id("returned-cost"),40)
+    expect_number(page.get_by_test_id("net-quantity"),14)
+    expect_number(page.get_by_test_id("net-revenue"),230)
+    expect_number(page.get_by_test_id("net-cost"),66)
+    expect_number(page.get_by_test_id("gross-profit"),164)
+    expect_number(page.get_by_test_id("net-profit"),164)
+    expect_number(page.get_by_test_id("expense-all"),80)
+    expect_number(page.get_by_test_id("damaged-quantity"),2)
+    expect_number(page.get_by_test_id("damage-compensation"),20)
+    salary=page.get_by_role("checkbox",name="خصم محمد",exact=False)
+    vendor=page.get_by_role("checkbox",name="خصم دفعة",exact=False)
+    assert not salary.is_checked() and not vendor.is_checked()
+    salary.check()
+    expect_number(page.get_by_test_id("expense-people"),30)
+    expect_number(page.get_by_test_id("net-profit"),134)
+    vendor.check()
+    expect_number(page.get_by_test_id("expense-selected"),70)
+    expect_number(page.get_by_test_id("net-profit"),94)
+    expect(page.get_by_text("اخترت دفعات موردين أو بضاعة",exact=False)).to_be_visible()
+    vendor.uncheck()
+    expect_number(page.get_by_test_id("net-profit"),134)
+    page.get_by_role("button",name="إلغاء كل الخصومات",exact=True).click()
+    expect_number(page.get_by_test_id("net-profit"),164)
+    assert not writes, writes
+    print("PASS: actual normal returns, net revenue/COGS, selectable individual salaries and supplier payments, separate damaged compensation; no writes",flush=True)
 
     # Cost API failure must not be misrepresented as 0.
     cost_failure[0]=True

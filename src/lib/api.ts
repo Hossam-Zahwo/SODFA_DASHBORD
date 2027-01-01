@@ -19,6 +19,7 @@
 
 import { uploadSodfaImage } from "@/lib/imageUpload";
 import { supabase } from "@/lib/supabase";
+import { reportAmount, type ReportReturn, type ReportDamage, type ReportExpense } from "@/lib/profitReport";
 import type { SalesCostBasis } from "@/lib/salesReport";
 
 /* ============================================================
@@ -3880,6 +3881,66 @@ export const api = {
         });
       }
       if (!data || data.length < pageSize) return warehouses;
+    }
+  },
+
+  // Report-only reads: do not load image payloads, change inventory or modify
+  // financial entries. Paginate all periods, including older returns.
+  salesReportReturns: async (): Promise<ReportReturn[]> => {
+    const rows: ReportReturn[] = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase.from("returns")
+        .select("return_id,product_id,product_name,warehouse,return_date,qty,return_total,unit_sale_price,unit_price")
+        .order("return_id").range(offset, offset + pageSize - 1);
+      if (error) throw supabaseError(error);
+      for (const row of data ?? []) {
+        if (!s(row.return_id)) continue;
+        const qty = reportAmount(row.qty);
+        const price = reportAmount(row.unit_sale_price ?? row.unit_price);
+        rows.push({ id: s(row.return_id), product_id: s(row.product_id), product_name: s(row.product_name),
+          warehouse: s(row.warehouse), date: s(row.return_date), qty,
+          value: reportAmount(row.return_total) ?? (qty !== null && price !== null ? qty * price : null) });
+      }
+      if (!data || data.length < pageSize) return rows;
+    }
+  },
+
+  salesReportDamages: async (): Promise<ReportDamage[]> => {
+    const rows: ReportDamage[] = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase.from("damaged_returns")
+        .select("damaged_return_id,warehouse_id,warehouse,return_date,quantity,total_value,compensation_status,compensation_amount")
+        .order("damaged_return_id").range(offset, offset + pageSize - 1);
+      if (error) throw supabaseError(error);
+      for (const row of data ?? []) {
+        if (!s(row.damaged_return_id)) continue;
+        rows.push({ id: s(row.damaged_return_id), warehouse: s(row.warehouse_id) || s(row.warehouse),
+          date: s(row.return_date), qty: reportAmount(row.quantity), value: reportAmount(row.total_value),
+          compensationStatus: s(row.compensation_status).toLowerCase(),
+          compensation: reportAmount(row.compensation_amount) });
+      }
+      if (!data || data.length < pageSize) return rows;
+    }
+  },
+
+  salesReportExpenses: async (companyId: string): Promise<ReportExpense[]> => {
+    const rows: ReportExpense[] = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase.from("transactions")
+        .select("id,business_id,transaction_date,amount,description,expense_owner,status,currency")
+        .eq("business_id", companyId).eq("transaction_type", "expense")
+        .order("id").range(offset, offset + pageSize - 1);
+      if (error) throw supabaseError(error);
+      for (const row of data ?? []) {
+        if (!s(row.id) || s(row.business_id) !== companyId) continue;
+        rows.push({ id: s(row.id), companyId: s(row.business_id), date: s(row.transaction_date),
+          amount: reportAmount(row.amount), description: s(row.description), owner: s(row.expense_owner),
+          status: s(row.status), currency: s(row.currency) });
+      }
+      if (!data || data.length < pageSize) return rows;
     }
   },
 

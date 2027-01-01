@@ -25,3 +25,9 @@
 - Inactive warehouses are included in historical reporting. Records with missing/unassigned warehouse IDs are excluded from all company totals and flagged when present in the applied period.
 - Switching companies keeps the applied date range and resets the warehouse filter to all warehouses belonging to the newly selected company. Warehouse choices are scoped to that company. Date/warehouse drafts still require Apply.
 - If warehouse ownership cannot be fetched, no company totals are shown. Other screens and sale/inventory write operations remain unchanged.
+
+### Follow-up: net sales and opt-in deductions
+
+- Normal returns are read independently and scoped to the same date range, recorded warehouse and company. Net revenue is recorded sale revenue minus return value; net COGS is current inventory cost of sold units minus current inventory cost of normal returned units. Missing cost/value stays unavailable, not zero.
+- The report reads completed EGP expenses from transactions for the selected company and period. All expenses start unselected; the user can select each individual expense (including named payments and supplier installments), search by description, and exclude/clear selections. Choices are calculation-only, reset on Apply or company change, and never modify transaction data. Supplier selections show a double-cost warning. Transfers and shortages are not counted. Expenses are company-wide; when filtering one warehouse, the user is warned that selected expenses are not linked to that warehouse.
+- There is no dedicated payroll table or historical cost-at-sale field. Named person payments are labeled for review rather than assumed to be salary. Damaged returns and recorded finalized compensation are shown separately because their rows do not identify the actual refunded sale or link to a normal return. They are not automatically subtracted.

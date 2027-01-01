@@ -94,3 +94,61 @@ test("company ownership follows the recorded sale warehouse, including inactive 
   const stats = summarizeSalesReport(filterReportSales(mimi.companySales, period, "all", "all"), costs);
   assert.deepEqual([stats.totalQty, stats.totalCost, stats.totalSales], [7, 140, 230]);
 });
+
+import { calculateNetReport, classifyReportExpense, reportExpenseLines, scopeReturnRows, summarizeDamage, summarizeExpenseSelection, summarizeNormalReturns, type ReportReturn, type ReportExpense } from "../src/lib/profitReport";
+
+test("net report reverses normal return revenue and current inventory cost, with company, date and warehouse filters", () => {
+  const period = resolveSalesPeriod("custom", "2026-12-10", "2026-12-11");
+  const warehouses = [
+    { warehouse_id: "W1", warehouse_name: "SODFA", business_id: "SODFA" },
+    { warehouse_id: "W2", warehouse_name: "MEME", business_id: "MEME", active: false },
+  ];
+  const returns: ReportReturn[] = [
+    { id: "r1", product_id: "P", product_name: "P", warehouse: "W1", date: "2026-12-11", qty: 2, value: 150 },
+    { id: "r2", product_id: "P", product_name: "P", warehouse: "W2", date: "2026-12-11", qty: 8, value: 800 },
+    { id: "r3", product_id: "P", product_name: "P", warehouse: "W1", date: "2026-12-12", qty: 3, value: 100 },
+    { id: "r4", product_id: "P", product_name: "P", warehouse: "unknown", date: "2026-12-11", qty: 3, value: 100 },
+  ];
+  const scoped = scopeReturnRows(returns, warehouses, "SODFA", period, "all", "all");
+  assert.deepEqual(scoped.rows.map(r => r.id), ["r1"]);
+  assert.equal(scoped.unassigned, 1);
+  assert.equal(scopeReturnRows(returns, warehouses, "SODFA", period, "W2", "all").rows.length, 0);
+  assert.equal(scopeReturnRows(returns, warehouses, "MEME", period, "all", "all").rows.length, 1);
+  const costs = makeSalesCostMap([{ product_id: "P", unit_cost: 40 }]);
+  const sales = summarizeSalesReport([sale("s1", "P", "2026-12-10", 5, 100)], costs);
+  const stats = summarizeNormalReturns(scoped.rows, costs);
+  assert.deepEqual(calculateNetReport(sales, stats, true), { netQuantity: 3, netRevenue: 350, netCost: 120, grossProfit: 230 });
+  assert.equal(calculateNetReport(sales, stats, false).grossProfit, null);
+  assert.equal(calculateNetReport(sales, summarizeNormalReturns([{ ...returns[0], product_id: "missing" }], costs), true).grossProfit, null);
+  assert.equal(calculateNetReport(sales, summarizeNormalReturns([{ ...returns[0], value: null }], costs), true).netRevenue, null);
+});
+
+test("completed EGP company expenses are individually opt-in; supplier payments and person payments never automatically deducted", () => {
+  const row = (id: string, description: string, amount: number, companyId = "SODFA", owner = "", status = "completed", date = "2026-12-11T20:00:00Z", currency = "EGP"): ReportExpense =>
+    ({ id, companyId, date, amount, description, owner, status, currency });
+  const rows = [
+    row("m", "محمد", 30), row("h", "حسام & كريم", 20),
+    row("v", "دفعة", 40, "SODFA", "MEME"), row("p", "مواد تغليف", 10),
+    row("salary", "راتب", 22), row("other-company", "محمد", 999, "MEME"),
+    row("pending", "راتب", 30, "SODFA", "", "pending"),
+    row("tomorrow", "راتب", 30, "SODFA", "", "completed", "2026-12-11T22:00:00Z"),
+    row("usd", "راتب", 10, "SODFA", "", "completed", "2026-12-11T21:00:00Z", "USD"),
+  ];
+  const scope = reportExpenseLines(rows, "SODFA", resolveSalesPeriod("custom", "2026-12-10", "2026-12-11"));
+  assert.equal(scope.lines.length, 5);
+  assert.equal(scope.pending, 1);
+  assert.equal(scope.invalid, 1);
+  assert.equal(classifyReportExpense(rows[1]), "person");
+  assert.equal(classifyReportExpense(rows[2]), "supplier");
+  assert.equal(classifyReportExpense(rows[4]), "salary");
+  assert.equal(summarizeExpenseSelection(scope.lines, new Set()).amount, 0);
+  assert.deepEqual(summarizeExpenseSelection(scope.lines, new Set(["m", "v", "other-company", "pending"])),
+    { amount: 70, total: 122, salaryAndPeople: 30, supplier: 40, count: 2, supplierCount: 1 });
+});
+
+test("damaged return and finalized compensation are reported separately, without treating pending compensation as realized", () => {
+  assert.deepEqual(summarizeDamage([
+    { id: "d1", warehouse: "W1", date: "2026-12-11", qty: 2, value: 100, compensationStatus: "partial", compensation: 35 },
+    { id: "d2", warehouse: "W1", date: "2026-12-11", qty: 3, value: 100, compensationStatus: "pending", compensation: 60 },
+  ]), { count: 2, qty: 5, value: 200, compensation: 35, pending: 1 });
+});

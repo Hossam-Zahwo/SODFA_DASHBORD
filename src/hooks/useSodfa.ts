@@ -92,6 +92,16 @@ export const useSalesReportCosts = () =>
     ...common,
   });
 
+// Net report reads the same records as the return and transaction screens,
+// but with lightweight, paginated projections and company-scoped expenses.
+export const useSalesReportReturns = () =>
+  useQuery({ queryKey: [...keys.returns, "sales-report"], queryFn: api.salesReportReturns, ...common });
+export const useSalesReportDamages = () =>
+  useQuery({ queryKey: [...keys.damaged, "sales-report"], queryFn: api.salesReportDamages, ...common });
+export const useSalesReportExpenses = (companyId: CompanyId) =>
+  useQuery({ queryKey: ["transactions", "sales-report-expenses", companyId],
+    queryFn: () => api.salesReportExpenses(companyId), ...common });
+
 /* ============================================================
    RETURNS
    ============================================================ */

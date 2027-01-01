@@ -22,6 +22,8 @@ import {
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
+import { SalesProfitReport } from "@/components/SalesProfitReport";
+import { reportExpenseLines, scopeReturnRows } from "@/lib/profitReport";
 import { Blocks } from "@/components/blocks-export";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -53,6 +55,9 @@ import {
   useInventory,
   useSales,
   useSalesReportCosts,
+  useSalesReportReturns,
+  useSalesReportDamages,
+  useSalesReportExpenses,
   useSalesReportWarehouses,
   useWarehouses,
 } from "@/hooks/useSodfa";
@@ -185,6 +190,9 @@ function SalesPage() {
   const sales = useSales();
   const reportCosts = useSalesReportCosts();
   const reportWarehouses = useSalesReportWarehouses();
+  const reportReturns = useSalesReportReturns();
+  const reportDamages = useSalesReportDamages();
+  const reportExpenses = useSalesReportExpenses(selectedCompanyId);
 
   const [cart, setCart] = useState<CartLine[]>([]);
   const [manual, setManual] = useState("");
@@ -504,7 +512,8 @@ function SalesPage() {
     setApplied({ range, period: draftPeriod });
     setWarehouseState(current => current.companyId === selectedCompanyId ? { ...current, applied: wh } : current);
     try {
-      await Promise.all([sales.refetch(), reportCosts.refetch(), reportWarehouses.refetch()]);
+      await Promise.all([sales.refetch(), reportCosts.refetch(), reportWarehouses.refetch(),
+        reportReturns.refetch(), reportDamages.refetch(), reportExpenses.refetch()]);
     } finally {
       setIsApplying(false);
     }
@@ -534,6 +543,15 @@ function SalesPage() {
     () => summarizeSalesReport(filteredSales, costMap),
     [filteredSales, costMap],
   );
+  const returnScope = useMemo(() =>
+    scopeReturnRows(reportReturns.data ?? [], reportWarehouses.data ?? [], selectedCompanyId, period, appliedWarehouse, ALL_WAREHOUSES),
+    [reportReturns.data, reportWarehouses.data, selectedCompanyId, period, appliedWarehouse]);
+  const damageScope = useMemo(() =>
+    scopeReturnRows(reportDamages.data ?? [], reportWarehouses.data ?? [], selectedCompanyId, period, appliedWarehouse, ALL_WAREHOUSES),
+    [reportDamages.data, reportWarehouses.data, selectedCompanyId, period, appliedWarehouse]);
+  const expenseScope = useMemo(() =>
+    reportExpenseLines(reportExpenses.data ?? [], selectedCompanyId, period),
+    [reportExpenses.data, selectedCompanyId, period]);
   const reportReady = !isApplying && sales.isSuccess && reportWarehouses.isSuccess;
 
   /* ============================================================
@@ -625,6 +643,36 @@ function SalesPage() {
         ) : reportReady ? (
           <SalesOverview stats={salesStats} lang={lang} costsReady={reportCosts.isSuccess} />
         ) : null}
+
+        {reportReady && (
+          <SalesProfitReport
+            key={selectedCompanyId}
+            companyLabel={companyLabel}
+            specificWarehouse={appliedWarehouse !== ALL_WAREHOUSES}
+            sales={salesStats}
+            returns={returnScope.rows}
+            returnsReady={reportReturns.isSuccess}
+            returnsError={reportReturns.isError}
+            retryReturns={() => void reportReturns.refetch()}
+            unassignedReturns={returnScope.unassigned}
+            unassignedSales={unassignedCount}
+            costs={costMap}
+            costsReady={reportCosts.isSuccess}
+            expenses={expenseScope.lines}
+            expensesReady={reportExpenses.isSuccess}
+            expensesError={reportExpenses.isError}
+            retryExpenses={() => void reportExpenses.refetch()}
+            pendingExpenses={expenseScope.pending}
+            invalidExpenses={expenseScope.invalid}
+            damaged={damageScope.rows}
+            damagedReady={reportDamages.isSuccess}
+            damagedError={reportDamages.isError}
+            retryDamaged={() => void reportDamages.refetch()}
+            unassignedDamage={damageScope.unassigned}
+            warehouses={companyWarehouses}
+            lang={lang}
+          />
+        )}
 
         <SellingSection
           camera={camera}
