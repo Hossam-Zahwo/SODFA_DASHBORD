@@ -5,6 +5,7 @@ import {
   FileText,
   BarChart3,
   ChartNoAxesCombined,
+  Sparkles,
   Building2,
   ChevronDown,
   Boxes,
@@ -95,6 +96,12 @@ const NAV: {
     to: "/insights",
     key: "business_insights",
     icon: ChartNoAxesCombined,
+  },
+
+  {
+    to: "/product-advisor",
+    key: "product_advisor",
+    icon: Sparkles,
   },
 
   {

@@ -17,6 +17,7 @@ import { Route as InventoryRouteImport } from './routes/inventory'
 import { Route as InvoicesRouteImport } from './routes/invoices'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as McpRouteImport } from './routes/mcp'
+import { Route as ProductAdvisorRouteImport } from './routes/product-advisor'
 import { Route as ReturnsRouteImport } from './routes/returns'
 import { Route as SalesRouteImport } from './routes/sales'
 import { Route as ScannerRouteImport } from './routes/scanner'
@@ -25,6 +26,7 @@ import { Route as TransactionsRouteImport } from './routes/transactions'
 import { Route as WarehousesRouteImport } from './routes/warehouses'
 import { Route as Char91DotmcpChar93ListToolsRouteImport } from './routes/[.mcp]/list-tools'
 import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
+import { Route as ApiProductAdvisorRouteImport } from './routes/api.product-advisor'
 import { Route as Char91DotmcpChar93InvokeToolToolRouteImport } from './routes/[.mcp]/invoke-tool/$tool'
 import { Route as ApiImagesUploadRouteImport } from './routes/api.images.upload'
 
@@ -66,6 +68,11 @@ const LoginRoute = LoginRouteImport.update({
 const McpRoute = McpRouteImport.update({
   id: '/mcp',
   path: '/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProductAdvisorRoute = ProductAdvisorRouteImport.update({
+  id: '/product-advisor',
+  path: '/product-advisor',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReturnsRoute = ReturnsRouteImport.update({
@@ -110,6 +117,11 @@ const Char91DotwellKnownChar93OauthProtectedResourceRoute =
     path: '/.well-known/oauth-protected-resource',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiProductAdvisorRoute = ApiProductAdvisorRouteImport.update({
+  id: '/api/product-advisor',
+  path: '/api/product-advisor',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const Char91DotmcpChar93InvokeToolToolRoute =
   Char91DotmcpChar93InvokeToolToolRouteImport.update({
     id: '/.mcp/invoke-tool/$tool',
@@ -131,6 +143,7 @@ export interface FileRoutesByFullPath {
   '/invoices': typeof InvoicesRoute
   '/login': typeof LoginRoute
   '/mcp': typeof McpRoute
+  '/product-advisor': typeof ProductAdvisorRoute
   '/returns': typeof ReturnsRoute
   '/sales': typeof SalesRoute
   '/scanner': typeof ScannerRoute
@@ -139,6 +152,7 @@ export interface FileRoutesByFullPath {
   '/warehouses': typeof WarehousesRoute
   '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/api/product-advisor': typeof ApiProductAdvisorRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/api/images/upload': typeof ApiImagesUploadRoute
 }
@@ -151,6 +165,7 @@ export interface FileRoutesByTo {
   '/invoices': typeof InvoicesRoute
   '/login': typeof LoginRoute
   '/mcp': typeof McpRoute
+  '/product-advisor': typeof ProductAdvisorRoute
   '/returns': typeof ReturnsRoute
   '/sales': typeof SalesRoute
   '/scanner': typeof ScannerRoute
@@ -159,6 +174,7 @@ export interface FileRoutesByTo {
   '/warehouses': typeof WarehousesRoute
   '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/api/product-advisor': typeof ApiProductAdvisorRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/api/images/upload': typeof ApiImagesUploadRoute
 }
@@ -172,6 +188,7 @@ export interface FileRoutesById {
   '/invoices': typeof InvoicesRoute
   '/login': typeof LoginRoute
   '/mcp': typeof McpRoute
+  '/product-advisor': typeof ProductAdvisorRoute
   '/returns': typeof ReturnsRoute
   '/sales': typeof SalesRoute
   '/scanner': typeof ScannerRoute
@@ -180,6 +197,7 @@ export interface FileRoutesById {
   '/warehouses': typeof WarehousesRoute
   '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/api/product-advisor': typeof ApiProductAdvisorRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/api/images/upload': typeof ApiImagesUploadRoute
 }
@@ -194,6 +212,7 @@ export interface FileRouteTypes {
     | '/invoices'
     | '/login'
     | '/mcp'
+    | '/product-advisor'
     | '/returns'
     | '/sales'
     | '/scanner'
@@ -202,6 +221,7 @@ export interface FileRouteTypes {
     | '/warehouses'
     | '/.mcp/list-tools'
     | '/.well-known/oauth-protected-resource'
+    | '/api/product-advisor'
     | '/.mcp/invoke-tool/$tool'
     | '/api/images/upload'
   fileRoutesByTo: FileRoutesByTo
@@ -214,6 +234,7 @@ export interface FileRouteTypes {
     | '/invoices'
     | '/login'
     | '/mcp'
+    | '/product-advisor'
     | '/returns'
     | '/sales'
     | '/scanner'
@@ -222,6 +243,7 @@ export interface FileRouteTypes {
     | '/warehouses'
     | '/.mcp/list-tools'
     | '/.well-known/oauth-protected-resource'
+    | '/api/product-advisor'
     | '/.mcp/invoke-tool/$tool'
     | '/api/images/upload'
   id:
@@ -234,6 +256,7 @@ export interface FileRouteTypes {
     | '/invoices'
     | '/login'
     | '/mcp'
+    | '/product-advisor'
     | '/returns'
     | '/sales'
     | '/scanner'
@@ -242,6 +265,7 @@ export interface FileRouteTypes {
     | '/warehouses'
     | '/.mcp/list-tools'
     | '/.well-known/oauth-protected-resource'
+    | '/api/product-advisor'
     | '/.mcp/invoke-tool/$tool'
     | '/api/images/upload'
   fileRoutesById: FileRoutesById
@@ -255,6 +279,7 @@ export interface RootRouteChildren {
   InvoicesRoute: typeof InvoicesRoute
   LoginRoute: typeof LoginRoute
   McpRoute: typeof McpRoute
+  ProductAdvisorRoute: typeof ProductAdvisorRoute
   ReturnsRoute: typeof ReturnsRoute
   SalesRoute: typeof SalesRoute
   ScannerRoute: typeof ScannerRoute
@@ -263,6 +288,7 @@ export interface RootRouteChildren {
   WarehousesRoute: typeof WarehousesRoute
   Char91DotmcpChar93ListToolsRoute: typeof Char91DotmcpChar93ListToolsRoute
   Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  ApiProductAdvisorRoute: typeof ApiProductAdvisorRoute
   Char91DotmcpChar93InvokeToolToolRoute: typeof Char91DotmcpChar93InvokeToolToolRoute
   ApiImagesUploadRoute: typeof ApiImagesUploadRoute
 }
@@ -325,6 +351,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof McpRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/product-advisor': {
+      id: '/product-advisor'
+      path: '/product-advisor'
+      fullPath: '/product-advisor'
+      preLoaderRoute: typeof ProductAdvisorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/returns': {
       id: '/returns'
       path: '/returns'
@@ -381,6 +414,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/product-advisor': {
+      id: '/api/product-advisor'
+      path: '/api/product-advisor'
+      fullPath: '/api/product-advisor'
+      preLoaderRoute: typeof ApiProductAdvisorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/.mcp/invoke-tool/$tool': {
       id: '/.mcp/invoke-tool/$tool'
       path: '/.mcp/invoke-tool/$tool'
@@ -407,6 +447,7 @@ const rootRouteChildren: RootRouteChildren = {
   InvoicesRoute: InvoicesRoute,
   LoginRoute: LoginRoute,
   McpRoute: McpRoute,
+  ProductAdvisorRoute: ProductAdvisorRoute,
   ReturnsRoute: ReturnsRoute,
   SalesRoute: SalesRoute,
   ScannerRoute: ScannerRoute,
@@ -416,6 +457,7 @@ const rootRouteChildren: RootRouteChildren = {
   Char91DotmcpChar93ListToolsRoute: Char91DotmcpChar93ListToolsRoute,
   Char91DotwellKnownChar93OauthProtectedResourceRoute:
     Char91DotwellKnownChar93OauthProtectedResourceRoute,
+  ApiProductAdvisorRoute: ApiProductAdvisorRoute,
   Char91DotmcpChar93InvokeToolToolRoute: Char91DotmcpChar93InvokeToolToolRoute,
   ApiImagesUploadRoute: ApiImagesUploadRoute,
 }
