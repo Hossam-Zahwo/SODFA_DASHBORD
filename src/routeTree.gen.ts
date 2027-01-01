@@ -26,6 +26,7 @@ import { Route as TransactionsRouteImport } from './routes/transactions'
 import { Route as WarehousesRouteImport } from './routes/warehouses'
 import { Route as Char91DotmcpChar93ListToolsRouteImport } from './routes/[.mcp]/list-tools'
 import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
+import { Route as ApiAdvisorLiveProbe20270101RouteImport } from './routes/api.advisor-live-probe-20270101'
 import { Route as ApiProductAdvisorRouteImport } from './routes/api.product-advisor'
 import { Route as Char91DotmcpChar93InvokeToolToolRouteImport } from './routes/[.mcp]/invoke-tool/$tool'
 import { Route as ApiImagesUploadRouteImport } from './routes/api.images.upload'
@@ -117,6 +118,12 @@ const Char91DotwellKnownChar93OauthProtectedResourceRoute =
     path: '/.well-known/oauth-protected-resource',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiAdvisorLiveProbe20270101Route =
+  ApiAdvisorLiveProbe20270101RouteImport.update({
+    id: '/api/advisor-live-probe-20270101',
+    path: '/api/advisor-live-probe-20270101',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiProductAdvisorRoute = ApiProductAdvisorRouteImport.update({
   id: '/api/product-advisor',
   path: '/api/product-advisor',
@@ -152,6 +159,7 @@ export interface FileRoutesByFullPath {
   '/warehouses': typeof WarehousesRoute
   '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/api/advisor-live-probe-20270101': typeof ApiAdvisorLiveProbe20270101Route
   '/api/product-advisor': typeof ApiProductAdvisorRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/api/images/upload': typeof ApiImagesUploadRoute
@@ -174,6 +182,7 @@ export interface FileRoutesByTo {
   '/warehouses': typeof WarehousesRoute
   '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/api/advisor-live-probe-20270101': typeof ApiAdvisorLiveProbe20270101Route
   '/api/product-advisor': typeof ApiProductAdvisorRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/api/images/upload': typeof ApiImagesUploadRoute
@@ -197,6 +206,7 @@ export interface FileRoutesById {
   '/warehouses': typeof WarehousesRoute
   '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/api/advisor-live-probe-20270101': typeof ApiAdvisorLiveProbe20270101Route
   '/api/product-advisor': typeof ApiProductAdvisorRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/api/images/upload': typeof ApiImagesUploadRoute
@@ -221,6 +231,7 @@ export interface FileRouteTypes {
     | '/warehouses'
     | '/.mcp/list-tools'
     | '/.well-known/oauth-protected-resource'
+    | '/api/advisor-live-probe-20270101'
     | '/api/product-advisor'
     | '/.mcp/invoke-tool/$tool'
     | '/api/images/upload'
@@ -243,6 +254,7 @@ export interface FileRouteTypes {
     | '/warehouses'
     | '/.mcp/list-tools'
     | '/.well-known/oauth-protected-resource'
+    | '/api/advisor-live-probe-20270101'
     | '/api/product-advisor'
     | '/.mcp/invoke-tool/$tool'
     | '/api/images/upload'
@@ -265,6 +277,7 @@ export interface FileRouteTypes {
     | '/warehouses'
     | '/.mcp/list-tools'
     | '/.well-known/oauth-protected-resource'
+    | '/api/advisor-live-probe-20270101'
     | '/api/product-advisor'
     | '/.mcp/invoke-tool/$tool'
     | '/api/images/upload'
@@ -288,6 +301,7 @@ export interface RootRouteChildren {
   WarehousesRoute: typeof WarehousesRoute
   Char91DotmcpChar93ListToolsRoute: typeof Char91DotmcpChar93ListToolsRoute
   Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  ApiAdvisorLiveProbe20270101Route: typeof ApiAdvisorLiveProbe20270101Route
   ApiProductAdvisorRoute: typeof ApiProductAdvisorRoute
   Char91DotmcpChar93InvokeToolToolRoute: typeof Char91DotmcpChar93InvokeToolToolRoute
   ApiImagesUploadRoute: typeof ApiImagesUploadRoute
@@ -414,6 +428,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/advisor-live-probe-20270101': {
+      id: '/api/advisor-live-probe-20270101'
+      path: '/api/advisor-live-probe-20270101'
+      fullPath: '/api/advisor-live-probe-20270101'
+      preLoaderRoute: typeof ApiAdvisorLiveProbe20270101RouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/product-advisor': {
       id: '/api/product-advisor'
       path: '/api/product-advisor'
@@ -457,6 +478,7 @@ const rootRouteChildren: RootRouteChildren = {
   Char91DotmcpChar93ListToolsRoute: Char91DotmcpChar93ListToolsRoute,
   Char91DotwellKnownChar93OauthProtectedResourceRoute:
     Char91DotwellKnownChar93OauthProtectedResourceRoute,
+  ApiAdvisorLiveProbe20270101Route: ApiAdvisorLiveProbe20270101Route,
   ApiProductAdvisorRoute: ApiProductAdvisorRoute,
   Char91DotmcpChar93InvokeToolToolRoute: Char91DotmcpChar93InvokeToolToolRoute,
   ApiImagesUploadRoute: ApiImagesUploadRoute,
