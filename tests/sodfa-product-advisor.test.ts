@@ -219,7 +219,7 @@ test("API verifies scope, opt-in, bounded image and no gateway when disabled; no
   const gateway = calls.at(-1)!;
   assert.ok(gateway.url.includes("ai-gateway.vercel.sh"));
   const body = JSON.parse(String(gateway.init?.body));
-  assert.equal(body.model, "openai/gpt-5.4-mini");
+  assert.equal(body.model, "openai/gpt-5-mini");
   assert.equal(body.max_tool_calls, 4);
   assert.ok(JSON.stringify(body).includes("QA name"));
   assert.ok(!JSON.stringify(body).includes(companyId));

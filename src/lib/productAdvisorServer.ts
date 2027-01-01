@@ -5,7 +5,7 @@ import { analysisSchema, normalizeKeywords, type AdvisorResult } from "./product
 const DATA_API =
   "https://ep-bold-heart-b9ktjsoe.apirest.c-7.eu-central-1.aws.neon.tech/neondb/rest/v1";
 const GATEWAY = "https://ai-gateway.vercel.sh/v1/responses";
-const MODEL = "openai/gpt-5.4-mini";
+const MODEL = "openai/gpt-5-mini";
 const companies = [
   "c42520ea-c682-4090-a41a-a6b2d03f9087",
   "57bade9c-6b21-486a-a0d5-9e5a07b5a32e",
