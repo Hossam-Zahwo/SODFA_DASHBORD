@@ -9,6 +9,7 @@ const dict = {
   dashboard: { ar: "لوحة التحكم", en: "Dashboard" },
   inventory: { ar: "المخزون", en: "Inventory" },
   sales: { ar: "المبيعات", en: "Sales" },
+  business_insights: { ar: "تحليل الأعمال", en: "Business insights" },
   transactions: { ar: "المعاملات", en: "Transactions" },
   invoices: { ar: "إصدار الفواتير", en: "Invoices" },
   returns: { ar: "المرتجعات", en: "Returns" },

@@ -21,6 +21,7 @@ import { uploadSodfaImage } from "@/lib/imageUpload";
 import { supabase } from "@/lib/supabase";
 import { reportAmount, type ReportReturn, type ReportDamage, type ReportExpense } from "@/lib/profitReport";
 import type { SalesCostBasis } from "@/lib/salesReport";
+import type { InsightInventory } from "@/lib/businessInsights";
 
 /* ============================================================
    SUPABASE
@@ -3939,6 +3940,25 @@ export const api = {
         rows.push({ id: s(row.id), companyId: s(row.business_id), date: s(row.transaction_date),
           amount: reportAmount(row.amount), description: s(row.description), owner: s(row.expense_owner),
           status: s(row.status), currency: s(row.currency) });
+      }
+      if (!data || data.length < pageSize) return rows;
+    }
+  },
+
+  // Read-only analytics projection; excludes images and every unrelated field.
+  businessInsightInventory: async (): Promise<InsightInventory[]> => {
+    const rows: InsightInventory[] = [];
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await supabase.from("inventory")
+        .select("product_id,product_name,barcode,warehouse,sale_price,selling_price,remaining_qty")
+        .order("product_id").order("warehouse").range(offset, offset + pageSize - 1);
+      if (error) throw supabaseError(error);
+      for (const row of data ?? []) {
+        if (!s(row.product_id)) continue;
+        rows.push({ productId: s(row.product_id), name: s(row.product_name), barcode: s(row.barcode),
+          warehouse: s(row.warehouse), cost: reportAmount(row.sale_price), sellingPrice: reportAmount(row.selling_price),
+          stock: reportAmount(row.remaining_qty) });
       }
       if (!data || data.length < pageSize) return rows;
     }

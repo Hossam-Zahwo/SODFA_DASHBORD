@@ -287,4 +287,75 @@ with sync_playwright() as p:
     assert not writes, writes
     assert not errors, errors
     print("PASS: membership API failure never exposes unscoped sales or zero totals",flush=True)
+    membership_failure[0]=False
+    page.goto(BASE+"/insights")
+    from_date=page.get_by_label("من تاريخ")
+    to_date=page.get_by_label("إلى تاريخ")
+    apply=page.get_by_role("button",name="تطبيق",exact=True)
+    expect(page.get_by_test_id("insight-net")).to_be_visible(timeout=20000)
+    initial=page.get_by_test_id("insight-period").inner_text()
+    from_date.fill("2026-12-10"); to_date.fill("2026-12-10")
+    assert page.get_by_test_id("insight-period").inner_text()==initial
+    apply.click()
+    expect_number(page.get_by_test_id("insight-net"),230)
+    expect_number(page.get_by_test_id("insight-units"),14)
+    expect_number(page.get_by_test_id("insight-cost"),66)
+    expect_number(page.get_by_test_id("insight-gross"),164)
+    table=page.get_by_role("table",name="تفاصيل تحليل الأعمال")
+    row=table.locator('tr[data-product-id="A"]')
+    expect(row).to_have_count(1)
+    assert [text(row.locator("td").nth(i)) for i in (1,2,3,4,6,7,8)] == ["2","1","1","100","100","40","60"]
+    assert any(t=="inventory" and "remaining_qty" in sel and "image" not in sel for t,_,_,sel in reads)
+
+    page.get_by_label("عمولة البيع %").fill("16")
+    page.get_by_label("الإعلانات % من المبيعات").fill("14")
+    page.get_by_label("الشحن / قطعة").fill("20")
+    page.get_by_label("التغليف / قطعة").fill("5")
+    expect_number(page.get_by_test_id("insight-simulated"),"-280")
+    page.get_by_role("tab",name="التسعير").click()
+    page.get_by_label("بحث المنتجات").fill("A")
+    row=table.locator('tr[data-product-id="A"]')
+    expect(row).to_have_count(1)
+    expect_number(row.locator("td").nth(5),"92.86")
+    expect_number(row.locator("td").nth(6),"118.19")
+    with page.expect_download() as download_info:
+        page.get_by_role("button",name="تصدير التفاصيل CSV").click()
+    download=download_info.value
+    assert download.suggested_filename=="SODFA-SODFA-insights-2026-12-10-2026-12-10.csv"
+    exported=download.path().read_text(encoding="utf-8-sig")
+    assert "118.19" in exported and "MIMI-A" not in exported and "ORPHAN" not in exported
+    page.get_by_role("tab",name="حركة المخزون").click()
+    page.get_by_label("فلتر الحالة").select_option("low")
+    expect(table.locator("tbody tr")).to_have_count(1)
+    expect(table.locator('tr[data-product-id="A"]')).to_contain_text("قرب النفاد")
+    page.get_by_role("tab",name="المخازن",exact=True).click()
+    expect(table.get_by_text("QA Warehouse 1",exact=True)).to_be_visible()
+    page.get_by_label("اختيار الشركة").select_option(mimi_company)
+    expect(page.get_by_test_id("insight-period")).to_contain_text("MEME")
+    expect(page.get_by_test_id("insight-period")).to_contain_text("2026-12-10")
+    expect_number(page.get_by_test_id("insight-net"),150)
+    expect_number(page.get_by_test_id("insight-gross"),120)
+    expect(page.get_by_test_id("insight-simulated")).to_contain_text("لم تُدخل الرسوم")
+    expect(table.get_by_text("QA Warehouse 1",exact=True)).to_have_count(0)
+    page.get_by_label("اختيار الشركة").select_option(company)
+    page.get_by_role("tab",name="ربحية المنتجات").click()
+    from_date.fill("2026-12-10");to_date.fill("2026-12-11");apply.click()
+    expect(page.get_by_test_id("insight-cost")).to_contain_text("غير متاح")
+    expect(page.get_by_test_id("insight-gross")).to_contain_text("غير متاح")
+    expect(table.locator('tr[data-product-id="MISSING"]')).to_be_visible()
+    page.set_viewport_size({"width":390,"height":844})
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"),"Insights mobile viewport overflows"
+    page.screenshot(path="/tmp/sodfa-insights-mobile.png",full_page=False)
+    page.set_viewport_size({"width":1440,"height":900})
+    page.screenshot(path="/tmp/sodfa-insights-desktop.png",full_page=False)
+    assert not writes,writes
+    assert not errors,errors
+    print("PASS: business insights date apply, previous period, returns, pricing simulation, CSV export, stock alerts, company switching, missing costs, mobile, no writes",flush=True)
+    membership_failure[0]=True
+    page.reload()
+    expect(page.get_by_text("تعذر تحميل أحد مصادر البيانات",exact=False)).to_be_visible(timeout=20000)
+    expect(page.get_by_test_id("insight-net")).to_have_count(0)
+    assert not writes,writes
+    print("PASS: business insights fails closed on membership read failure",flush=True)
+
     browser.close()

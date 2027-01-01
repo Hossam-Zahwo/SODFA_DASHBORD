@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CategoriesRouteImport } from './routes/categories'
 import { Route as DamagedReturnsRouteImport } from './routes/damaged-returns'
+import { Route as InsightsRouteImport } from './routes/insights'
 import { Route as InventoryRouteImport } from './routes/inventory'
 import { Route as InvoicesRouteImport } from './routes/invoices'
 import { Route as LoginRouteImport } from './routes/login'
@@ -40,6 +41,11 @@ const CategoriesRoute = CategoriesRouteImport.update({
 const DamagedReturnsRoute = DamagedReturnsRouteImport.update({
   id: '/damaged-returns',
   path: '/damaged-returns',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InsightsRoute = InsightsRouteImport.update({
+  id: '/insights',
+  path: '/insights',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InventoryRoute = InventoryRouteImport.update({
@@ -120,6 +126,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/categories': typeof CategoriesRoute
   '/damaged-returns': typeof DamagedReturnsRoute
+  '/insights': typeof InsightsRoute
   '/inventory': typeof InventoryRoute
   '/invoices': typeof InvoicesRoute
   '/login': typeof LoginRoute
@@ -139,6 +146,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/categories': typeof CategoriesRoute
   '/damaged-returns': typeof DamagedReturnsRoute
+  '/insights': typeof InsightsRoute
   '/inventory': typeof InventoryRoute
   '/invoices': typeof InvoicesRoute
   '/login': typeof LoginRoute
@@ -159,6 +167,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/categories': typeof CategoriesRoute
   '/damaged-returns': typeof DamagedReturnsRoute
+  '/insights': typeof InsightsRoute
   '/inventory': typeof InventoryRoute
   '/invoices': typeof InvoicesRoute
   '/login': typeof LoginRoute
@@ -180,6 +189,7 @@ export interface FileRouteTypes {
     | '/'
     | '/categories'
     | '/damaged-returns'
+    | '/insights'
     | '/inventory'
     | '/invoices'
     | '/login'
@@ -199,6 +209,7 @@ export interface FileRouteTypes {
     | '/'
     | '/categories'
     | '/damaged-returns'
+    | '/insights'
     | '/inventory'
     | '/invoices'
     | '/login'
@@ -218,6 +229,7 @@ export interface FileRouteTypes {
     | '/'
     | '/categories'
     | '/damaged-returns'
+    | '/insights'
     | '/inventory'
     | '/invoices'
     | '/login'
@@ -238,6 +250,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CategoriesRoute: typeof CategoriesRoute
   DamagedReturnsRoute: typeof DamagedReturnsRoute
+  InsightsRoute: typeof InsightsRoute
   InventoryRoute: typeof InventoryRoute
   InvoicesRoute: typeof InvoicesRoute
   LoginRoute: typeof LoginRoute
@@ -275,6 +288,13 @@ declare module '@tanstack/react-router' {
       path: '/damaged-returns'
       fullPath: '/damaged-returns'
       preLoaderRoute: typeof DamagedReturnsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/insights': {
+      id: '/insights'
+      path: '/insights'
+      fullPath: '/insights'
+      preLoaderRoute: typeof InsightsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/inventory': {
@@ -382,6 +402,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CategoriesRoute: CategoriesRoute,
   DamagedReturnsRoute: DamagedReturnsRoute,
+  InsightsRoute: InsightsRoute,
   InventoryRoute: InventoryRoute,
   InvoicesRoute: InvoicesRoute,
   LoginRoute: LoginRoute,

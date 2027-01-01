@@ -85,6 +85,9 @@ export const useSalesReportWarehouses = () =>
   });
 
 // A lightweight, independently cached read for the sales report.
+export const useBusinessInsightInventory = () =>
+  useQuery({ queryKey: [...keys.inventory, "business-insight"], queryFn: api.businessInsightInventory, ...common });
+
 export const useSalesReportCosts = () =>
   useQuery({
     queryKey: [...keys.inventory, "sales-report-costs"],
